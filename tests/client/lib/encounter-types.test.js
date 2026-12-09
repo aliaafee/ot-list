@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+
+import {
+    ENCOUNTER_EXPAND,
+    ENCOUNTER_TYPES,
+    canReadEncounters,
+    childEncountersFilter,
+    encounterCodeRecordsOf,
+    encounterDetailOf,
+    isOpenEncounter,
+    topLevelEncountersFilter,
+} from "@/lib/encounter-types.js";
+
+import { loadHook } from "../../hooks/load-hook.js";
+
+/**
+ * The client's copy of the encounter registry holds only display data, but
+ * its types, tables and expand must match the server's registry, or the
+ * screen asks for tables the server does not write (specs/encounters/plan.md).
+ */
+
+const server = loadHook("encounters.js");
+
+describe("the client registry matches the server's", () => {
+    it("has the same types", () => {
+        expect(Object.keys(ENCOUNTER_TYPES).sort()).toEqual(
+            Object.keys(server.ENCOUNTER_TYPES).sort(),
+        );
+    });
+
+    it("names the same detail tables, codes tables, parents and timing", () => {
+        Object.entries(ENCOUNTER_TYPES).forEach(([name, type]) => {
+            const theirs = server.ENCOUNTER_TYPES[name];
+            expect(type.detail).toBe(theirs.detail);
+            expect(type.codes).toBe(theirs.codes);
+            expect(type.parents).toEqual(theirs.parents);
+            expect(type.timing).toBe(theirs.timing);
+        });
+    });
+
+    it("builds the same expand", () => {
+        expect(ENCOUNTER_EXPAND.split(",").sort()).toEqual(
+            server.encounterExpand().split(",").sort(),
+        );
+    });
+});
+
+describe("reading", () => {
+    it("receptionists cannot read encounters", () => {
+        expect(canReadEncounters("receptionist")).toBe(false);
+        expect(canReadEncounters("doctor")).toBe(true);
+        expect(canReadEncounters("admin")).toBe(true);
+        expect(canReadEncounters(undefined)).toBe(false);
+    });
+
+    it("finds an expanded encounter's detail row and ordered codes", () => {
+        const encounter = {
+            type: "procedure",
+            expand: {
+                procedureEncounters_via_encounter: [{ id: "d1" }],
+                procedureEncounterCodes_via_encounter: [
+                    { id: "c2", position: 1 },
+                    { id: "c1", position: 0 },
+                ],
+            },
+        };
+        expect(encounterDetailOf(encounter)).toEqual({ id: "d1" });
+        expect(encounterCodeRecordsOf(encounter).map((c) => c.id)).toEqual([
+            "c1",
+            "c2",
+        ]);
+    });
+
+    it("a type without codes has none", () => {
+        expect(
+            encounterCodeRecordsOf({ type: "admission", expand: {} }),
+        ).toEqual([]);
+    });
+
+    it("a period is open until it has an end time", () => {
+        expect(isOpenEncounter({ type: "admission", endedAt: "" })).toBe(true);
+        expect(
+            isOpenEncounter({
+                type: "admission",
+                endedAt: "2026-12-10 08:00:00.000Z",
+            }),
+        ).toBe(false);
+    });
+});
+
+describe("tree filters", () => {
+    const id = "abcdefghijklmn1";
+
+    it("loads a patient's top level, hiding entries in error by default", () => {
+        expect(topLevelEncountersFilter(id)).toBe(
+            `patient = "${id}" && parent = "" && enteredInError = false`,
+        );
+        expect(topLevelEncountersFilter(id, { showInError: true })).toBe(
+            `patient = "${id}" && parent = ""`,
+        );
+    });
+
+    it("loads a node's children", () => {
+        expect(childEncountersFilter(id)).toBe(
+            `parent = "${id}" && enteredInError = false`,
+        );
+    });
+
+    it("refuses anything that is not a record id", () => {
+        expect(() => childEncountersFilter('x" || true || "')).toThrow();
+    });
+});

@@ -311,4 +311,65 @@ export const api = {
 
         return response.report;
     },
+
+    /**
+     * Record an encounter (specs/encounters/plan.md). `encounter` holds
+     * patient, type, parent, startedAt, endedAt, provider and remarks;
+     * `detail` the type's own fields; `codes` a coded type's NSPC codes, in
+     * the shape the procedure-code picker produces. Doctors and admins only.
+     * Resolves to the encounter with its detail and codes expanded.
+     */
+    async createEncounter(encounter, detail, codes) {
+        return encounterRequest("/api/encounters/create", {
+            encounter,
+            ...(detail ? { detail } : {}),
+            ...(codes !== undefined ? { codes } : {}),
+        });
+    },
+
+    /**
+     * Change an encounter's times, provider, remarks or detail fields. Type,
+     * patient and parent never change. Leave `codes` undefined to keep the
+     * stored codes; an empty list clears them.
+     */
+    async updateEncounter(id, encounter, detail, codes) {
+        return encounterRequest("/api/encounters/update", {
+            id,
+            ...(encounter ? { encounter } : {}),
+            ...(detail ? { detail } : {}),
+            ...(codes !== undefined ? { codes } : {}),
+        });
+    },
+
+    /** Mark an encounter entered in error. Nothing is deleted. */
+    async markEncounterEnteredInError(id, reason) {
+        return encounterRequest("/api/encounters/mark-entered-in-error", {
+            id,
+            reason,
+        });
+    },
+
+    /** Undo a mark of entered in error. Admins only. */
+    async unmarkEncounterEnteredInError(id) {
+        return encounterRequest("/api/encounters/mark-entered-in-error", {
+            id,
+            undo: true,
+        });
+    },
 };
+
+async function encounterRequest(path, body) {
+    const response = await pb.send(path, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+    });
+
+    if (!response.success) {
+        throw new Error(response.message || "Failed to save the encounter.");
+    }
+
+    return response.encounter;
+}

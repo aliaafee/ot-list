@@ -910,7 +910,10 @@ routerAdd(
 
         let procedure;
         try {
-            procedure = $app.findRecordById("bookedProcedures", data.procedureId);
+            procedure = $app.findRecordById(
+                "bookedProcedures",
+                data.procedureId,
+            );
         } catch (err) {
             throw new NotFoundError("Procedure not found");
         }
@@ -1012,7 +1015,10 @@ routerAdd(
                 result = importTemplates(txApp, data.file, options);
             });
         } catch (error) {
-            console.error("[import-checklist-templates] Transaction error:", error);
+            console.error(
+                "[import-checklist-templates] Transaction error:",
+                error,
+            );
             throw new BadRequestError(
                 `Failed to import checklist templates: ${error.message}`,
             );
@@ -1021,6 +1027,127 @@ routerAdd(
         // Validation problems are an answer, not a failure: the page shows
         // them. Nothing was written when there are any.
         return e.json(200, { success: result.errors.length === 0, ...result });
+    },
+    $apis.requireAuth(),
+);
+
+// POST /api/encounters/create, /api/encounters/update and
+// /api/encounters/mark-entered-in-error. The encounter collections are closed
+// to direct writes; an encounter, its detail row and its codes are written
+// here in one transaction, after the type registry's rules are checked
+// (specs/encounters/plan.md). Doctors and admins only; unmarking an entry
+// made in error is for admins, checked in encounters.js. The response is the
+// encounter with everything hanging off it expanded.
+//
+// Each route is registered on its own, because a handler cannot see a helper
+// defined at the top of this file.
+routerAdd(
+    "POST",
+    "/api/encounters/create",
+    (e) => {
+        const authRecord = e.auth;
+        if (!authRecord) {
+            throw new UnauthorizedError("Authentication required");
+        }
+        const role = authRecord.getString("role");
+        if (!(role === "doctor" || role === "admin")) {
+            throw new ForbiddenError("Not authorized to record encounters");
+        }
+
+        const { createEncounter, encounterExpand } = require(
+            `${__hooks}/encounters.js`,
+        );
+        const data = e.requestInfo().body;
+        let id = null;
+
+        try {
+            $app.runInTransaction((txApp) => {
+                id = createEncounter(txApp, authRecord, data);
+            });
+        } catch (error) {
+            console.error("[encounters/create] Transaction error:", error);
+            throw new BadRequestError(error.message);
+        }
+
+        const record = $app.findRecordById("encounters", id);
+        $app.expandRecord(record, encounterExpand().split(","), null);
+        return e.json(200, { success: true, encounter: record });
+    },
+    $apis.requireAuth(),
+);
+
+routerAdd(
+    "POST",
+    "/api/encounters/update",
+    (e) => {
+        const authRecord = e.auth;
+        if (!authRecord) {
+            throw new UnauthorizedError("Authentication required");
+        }
+        const role = authRecord.getString("role");
+        if (!(role === "doctor" || role === "admin")) {
+            throw new ForbiddenError("Not authorized to edit encounters");
+        }
+
+        const { updateEncounter, encounterExpand } = require(
+            `${__hooks}/encounters.js`,
+        );
+        const data = e.requestInfo().body;
+        let id = null;
+
+        try {
+            $app.runInTransaction((txApp) => {
+                id = updateEncounter(txApp, authRecord, data);
+            });
+        } catch (error) {
+            console.error("[encounters/update] Transaction error:", error);
+            if (error instanceof NotFoundError) throw error;
+            throw new BadRequestError(error.message);
+        }
+
+        const record = $app.findRecordById("encounters", id);
+        $app.expandRecord(record, encounterExpand().split(","), null);
+        return e.json(200, { success: true, encounter: record });
+    },
+    $apis.requireAuth(),
+);
+
+routerAdd(
+    "POST",
+    "/api/encounters/mark-entered-in-error",
+    (e) => {
+        const authRecord = e.auth;
+        if (!authRecord) {
+            throw new UnauthorizedError("Authentication required");
+        }
+        const role = authRecord.getString("role");
+        if (!(role === "doctor" || role === "admin")) {
+            throw new ForbiddenError("Not authorized to change encounters");
+        }
+
+        const { setEnteredInError, encounterExpand } = require(
+            `${__hooks}/encounters.js`,
+        );
+        const data = e.requestInfo().body;
+        let id = null;
+
+        try {
+            $app.runInTransaction((txApp) => {
+                id = setEnteredInError(txApp, authRecord, data);
+            });
+        } catch (error) {
+            console.error(
+                "[encounters/mark-entered-in-error] Transaction error:",
+                error,
+            );
+            if (error instanceof NotFoundError) throw error;
+            if (error instanceof ForbiddenError) throw error;
+            throw new BadRequestError(error.message);
+        }
+
+        const record = $app.findRecordById("encounters", id);
+        $app.expandRecord(record, encounterExpand().split(","), null);
+        return e.json(200, { success: true, encounter: record });
     },
     $apis.requireAuth(),
 );
