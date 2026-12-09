@@ -8,6 +8,7 @@ import {
     XIcon,
     ChevronDownIcon,
     UserPenIcon,
+    ClipboardListIcon,
 } from "lucide-react";
 import BodyLayout from "@/components/body-layout";
 import {
@@ -22,6 +23,7 @@ import { twMerge } from "tailwind-merge";
 import PatientProcedures from "@/components/patient-procedures";
 import LabelValue from "@/components/label-value";
 import { useAuth } from "@/contexts/auth-context";
+import { canReadEncounters } from "@/lib/encounter-types";
 import EditPatientModal from "@/modals/edit-patient-modal";
 import ErrorBanner from "@/components/error-banner";
 
@@ -47,7 +49,7 @@ function useDebouncedValue(value, delay = 300) {
 }
 
 function Patients() {
-    const { canEdit } = useAuth();
+    const { canEdit, user } = useAuth();
     const [searchParams, setSearchParams] = useSearchParams();
     const [patients, setPatients] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -296,6 +298,27 @@ function Patients() {
                                                     <td colSpan={7}>
                                                         <ToolBar className="bg-gray-200">
                                                             <div className="grow"></div>
+                                                            {canReadEncounters(
+                                                                user?.role,
+                                                            ) && (
+                                                                <ToolBarLink
+                                                                    title="Open the patient's record"
+                                                                    to={`/patients/${patient.id}`}
+                                                                >
+                                                                    <ClipboardListIcon
+                                                                        width={
+                                                                            16
+                                                                        }
+                                                                        height={
+                                                                            16
+                                                                        }
+                                                                    />
+                                                                    <ToolBarButtonLabel className="hidden sm:inline">
+                                                                        Open
+                                                                        record
+                                                                    </ToolBarButtonLabel>
+                                                                </ToolBarLink>
+                                                            )}
                                                             {!!canEdit && (
                                                                 <ToolBarButton
                                                                     title="Edit Patient Info"

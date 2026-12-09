@@ -14,7 +14,9 @@ import {
     formatTime,
     formatTimestampDate,
     formateDateLong,
+    fromHospitalInput,
     hospitalTime,
+    toHospitalInput,
 } from "@/utils/dates";
 import { insertDayInOrder, isInMonth } from "@/utils/ot-days";
 
@@ -43,9 +45,9 @@ describe("the test environment", () => {
 
 describe("calendar dates", () => {
     it("reads a stored date as that date, whatever the browser's zone", () => {
-        expect(calendarDate("2026-03-01 00:00:00.000Z").format("YYYY-MM-DD")).toBe(
-            "2026-03-01",
-        );
+        expect(
+            calendarDate("2026-03-01 00:00:00.000Z").format("YYYY-MM-DD"),
+        ).toBe("2026-03-01");
         expect(formatDate("2026-03-01 00:00:00.000Z")).toBe("1 Mar 2026");
         expect(formateDateLong("2026-03-01 00:00:00.000Z").trim()).toBe(
             "Sunday, 01 Mar 2026",
@@ -66,24 +68,30 @@ describe("calendar dates", () => {
 
 describe("timestamps", () => {
     it("shows a moment on the hospital's clock", () => {
-        expect(formatDateTime("2026-03-01 20:30:00.000Z")).toBe("2 Mar 2026 01:30");
-        expect(formatTimestampDate("2026-03-01 20:30:00.000Z")).toBe("2 Mar 2026");
+        expect(formatDateTime("2026-03-01 20:30:00.000Z")).toBe(
+            "2 Mar 2026 01:30",
+        );
+        expect(formatTimestampDate("2026-03-01 20:30:00.000Z")).toBe(
+            "2 Mar 2026",
+        );
         expect(formatTime("2026-03-01 20:30:00.000Z")).toBe("01:30");
     });
 
     it("follows the setting when it changes", () => {
         setAppSettings({ utcOffsetMinutes: -480 });
 
-        expect(formatDateTime("2026-03-01 20:30:00.000Z")).toBe("1 Mar 2026 12:30");
+        expect(formatDateTime("2026-03-01 20:30:00.000Z")).toBe(
+            "1 Mar 2026 12:30",
+        );
     });
 
     it("falls back to the browser's zone when the settings did not load", () => {
         setAppSettings(null);
 
         expect(hospitalUtcOffset()).toBeNull();
-        expect(hospitalTime("2026-03-01 20:30:00.000Z").format("D MMM HH:mm")).toBe(
-            "1 Mar 12:30",
-        );
+        expect(
+            hospitalTime("2026-03-01 20:30:00.000Z").format("D MMM HH:mm"),
+        ).toBe("1 Mar 12:30");
     });
 });
 
@@ -148,5 +156,28 @@ describe("insertDayInOrder", () => {
         insertDayInOrder(days, day("2026-03-04"));
 
         expect(days).toHaveLength(1);
+    });
+});
+
+describe("datetime inputs on the hospital's clock", () => {
+    it("shows a stored timestamp at the hospital, not the browser", () => {
+        // 20:30 UTC is 01:30 the next day at UTC+5; the browser here is
+        // behind UTC and would show the evening before.
+        expect(toHospitalInput(EVENING_UTC)).toBe("2026-03-02T01:30");
+    });
+
+    it("reads what was typed as hospital time", () => {
+        expect(fromHospitalInput("2026-03-02T01:30")).toBe(EVENING_UTC);
+    });
+
+    it("round-trips", () => {
+        const typed = "2026-12-10T08:15";
+        expect(toHospitalInput(fromHospitalInput(typed))).toBe(typed);
+    });
+
+    it("is empty for an empty or partial value", () => {
+        expect(toHospitalInput("")).toBe("");
+        expect(fromHospitalInput("")).toBe("");
+        expect(fromHospitalInput("2026-03-02")).toBe("");
     });
 });

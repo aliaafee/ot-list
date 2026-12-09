@@ -8,6 +8,7 @@ import ProcedureHeaderRow from "./header-row";
 import ProcedureComments from "./comments";
 import ProcedureChecklist from "./checklist";
 import Collapsible from "../collapsible";
+import BookingEncounterActions from "../encounters/booking-encounter-actions";
 
 /**
  * ProcedureExpandedView - Display expanded procedure item with full patient details
@@ -100,6 +101,7 @@ function ProcedureExpandedView({
                     className="col-span-1 md:col-span-7"
                 />
             </div>
+            <BookingEncounterActions procedure={procedure} />
             {children}
             <ProcedureChecklist
                 procedure={procedure}

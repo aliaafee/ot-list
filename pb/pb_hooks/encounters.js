@@ -93,6 +93,51 @@ function validateProcedureDetail(encounter, detail, context) {
 }
 
 // ---------------------------------------------------------------------------
+// Beds on bookings
+// ---------------------------------------------------------------------------
+
+/**
+ * The bed as the OT lists show it: "Ward / Bed", or whichever is given.
+ */
+function bedLabel(ward, bed) {
+    const w = String(ward || "").trim();
+    const b = String(bed || "").trim();
+    return w && b ? `${w} / ${b}` : w || b;
+}
+
+/**
+ * The OT days, as "YYYY-MM-DD" bounds, whose bookings show an admission's bed:
+ * from the later of the admission date and today, to the discharge date if
+ * there is one. Past days are left alone, so a printed list from before a
+ * bed move or a discharge is not rewritten. Null when no day qualifies.
+ *
+ * The bed is copied onto bookings because receptionists print the lists and
+ * cannot read encounters (specs/encounters/README.md, "Beds on the OT list").
+ */
+function bedWindow(admittedDate, dischargedDate, today) {
+    if (!admittedDate) return null;
+    const from = admittedDate > today ? admittedDate : today;
+    const to = dischargedDate || null;
+    if (to && to < from) return null;
+    return { from, to };
+}
+
+/**
+ * Where an operation recorded from a booking goes: under the patient's open
+ * admission, else under their open day case (the latest), else nowhere -
+ * and the route creates a day case for it. `open` is the patient's open,
+ * live admission and outpatient encounters.
+ */
+function chooseOperationParent(open) {
+    const admission = open.find((e) => e.type === "admission");
+    if (admission) return admission;
+    const dayCases = open
+        .filter((e) => e.type === "outpatient")
+        .sort((a, b) => (toMs(b.startedAt) || 0) - (toMs(a.startedAt) || 0));
+    return dayCases[0] || null;
+}
+
+// ---------------------------------------------------------------------------
 // The registry
 // ---------------------------------------------------------------------------
 
@@ -110,6 +155,9 @@ function validateProcedureDetail(encounter, detail, context) {
  *   onePerPatientOpen a patient may have only one open encounter of this type
  *   codes             its NSPC codes table, or null
  *   validateDetail    optional (encounter, detail, context) => string[]
+ *   afterWrite        optional (txApp, authRecord, record) => void, run in
+ *                     the same transaction after the encounter and its detail
+ *                     are saved, and when it is unmarked from entered in error
  */
 const ENCOUNTER_TYPES = {
     admission: {
@@ -120,6 +168,7 @@ const ENCOUNTER_TYPES = {
         withinParent: false,
         onePerPatientOpen: true,
         codes: null,
+        afterWrite: syncAdmissionBeds,
     },
     outpatient: {
         detail: "outpatientEncounters",
@@ -610,6 +659,8 @@ function createEncounter(txApp, authRecord, body) {
 
     adjustChildCount(txApp, encounter.parent, +1);
 
+    if (type.afterWrite) type.afterWrite(txApp, authRecord, record);
+
     return record.id;
 }
 
@@ -704,6 +755,8 @@ function updateEncounter(txApp, authRecord, body) {
         writeCodes(txApp, type, record, body.codes);
     }
 
+    if (type.afterWrite) type.afterWrite(txApp, authRecord, record);
+
     return record.id;
 }
 
@@ -763,6 +816,7 @@ function setEnteredInError(txApp, authRecord, body) {
         record.set("updater", authRecord.id);
         txApp.save(record);
         adjustChildCount(txApp, encounter.parent, +1);
+        if (type && type.afterWrite) type.afterWrite(txApp, authRecord, record);
         return record.id;
     }
 
@@ -783,8 +837,134 @@ function setEnteredInError(txApp, authRecord, body) {
     return record.id;
 }
 
+/**
+ * After an admission is written: its ward and bed onto the patient's live
+ * bookings on OT days within it, from today on (see bedWindow). Runs on
+ * admitting, moving bed, discharging and unmarking.
+ *
+ * An admission marked entered in error is never passed here; the bookings
+ * keep the bed they had, for staff to correct by hand.
+ */
+function syncAdmissionBeds(txApp, authRecord, record) {
+    if (record.getBool("enteredInError")) return;
+
+    const { hospitalDateOf, todayDate } = require(`${__hooks}/app-settings.js`);
+    const days = bedWindow(
+        hospitalDateOf(txApp, record.getString("startedAt")),
+        hospitalDateOf(txApp, record.getString("endedAt")),
+        todayDate(txApp),
+    );
+    if (!days) return;
+
+    const detail = detailRecordOf(txApp, ENCOUNTER_TYPES.admission, record.id);
+    if (!detail) return;
+    const label = bedLabel(detail.getString("ward"), detail.getString("bed"));
+    if (!label) return;
+
+    const filter =
+        "patient = {:patient} && removed = false && procedureDay.date >= {:from}" +
+        (days.to ? " && procedureDay.date <= {:to}" : "");
+    const bookings = txApp.findRecordsByFilter(
+        "bookedProcedures",
+        filter,
+        "",
+        0,
+        0,
+        {
+            patient: record.getString("patient"),
+            from: `${days.from} 00:00:00.000Z`,
+            to: days.to ? `${days.to} 23:59:59.999Z` : "",
+        },
+    );
+
+    bookings.forEach((booking) => {
+        if (booking.getString("bed") === label) return;
+        booking.set("bed", label);
+        booking.set("updater", authRecord.id);
+        txApp.save(booking);
+    });
+}
+
+/**
+ * POST /api/encounters/record-operation - { bookedProcedureId, encounter,
+ * detail?, codes? }.
+ *
+ * Records an operation done for a booking: a procedure encounter linked to
+ * the booking, under the patient's open admission or open day case. A patient
+ * with neither was not admitted, so a day-case (outpatient) encounter is
+ * created for them first, starting when the operation started and left open
+ * until they leave. One transaction: both or neither.
+ *
+ * Returns { id, parentId, createdDayCase }.
+ */
+function recordOperation(txApp, authRecord, body) {
+    if (!body.bookedProcedureId) {
+        throw new BadRequestError("Missing required field: bookedProcedureId");
+    }
+    const booking = findOrNull(
+        txApp,
+        "bookedProcedures",
+        body.bookedProcedureId,
+    );
+    if (!booking) throw new NotFoundError("Booking not found");
+    if (booking.getBool("removed")) {
+        throw new BadRequestError("The booking has been removed");
+    }
+
+    const patient = booking.getString("patient");
+    const input = body.encounter || {};
+
+    const open = txApp
+        .findRecordsByFilter(
+            "encounters",
+            "patient = {:patient} && (type = 'admission' || type = 'outpatient') && endedAt = '' && enteredInError = false",
+            "",
+            0,
+            0,
+            { patient },
+        )
+        .map(plainEncounter);
+
+    let parent = chooseOperationParent(open);
+    let createdDayCase = false;
+
+    if (!parent) {
+        const dayCaseId = createEncounter(txApp, authRecord, {
+            encounter: {
+                patient,
+                type: "outpatient",
+                startedAt: input.startedAt,
+                provider: input.provider || "",
+            },
+            detail: {
+                visitType: "dayCase",
+                diagnosis: booking.getString("diagnosis"),
+            },
+        });
+        parent = { id: dayCaseId };
+        createdDayCase = true;
+    }
+
+    const id = createEncounter(txApp, authRecord, {
+        encounter: {
+            ...input,
+            patient,
+            type: "procedure",
+            parent: parent.id,
+        },
+        detail: { ...(body.detail || {}), bookedProcedure: booking.id },
+        codes: body.codes,
+    });
+
+    return { id, parentId: parent.id, createdDayCase };
+}
+
 module.exports = {
     ENCOUNTER_TYPES,
+    bedLabel,
+    bedWindow,
+    chooseOperationParent,
+    recordOperation,
     createEncounter,
     encounterExpand,
     setEnteredInError,

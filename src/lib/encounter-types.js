@@ -12,6 +12,7 @@ export const ENCOUNTER_TYPES = {
     admission: {
         label: "Admission",
         detail: "admissionEncounters",
+        fields: ["admissionType", "diagnosis", "ward", "bed"],
         codes: null,
         parents: [],
         timing: "period",
@@ -23,6 +24,7 @@ export const ENCOUNTER_TYPES = {
     outpatient: {
         label: "Day case",
         detail: "outpatientEncounters",
+        fields: ["visitType", "diagnosis"],
         codes: null,
         parents: [],
         timing: "period",
@@ -34,6 +36,20 @@ export const ENCOUNTER_TYPES = {
     procedure: {
         label: "Procedure",
         detail: "procedureEncounters",
+        fields: [
+            "bookedProcedure",
+            "incisionTime",
+            "closureTime",
+            "anesthesia",
+            "assistants",
+            "anesthetist",
+            "scrubNurse",
+            "preopDiagnosis",
+            "postopDiagnosis",
+            "findings",
+            "steps",
+            "implants",
+        ],
         codes: "procedureEncounterCodes",
         parents: ["admission", "outpatient"],
         timing: "period",
@@ -126,4 +142,84 @@ function recordId(id) {
 
 function withErrorFilter(filter, showInError) {
     return showInError ? filter : `${filter} && enteredInError = false`;
+}
+
+/** The types that may be added under an encounter of `type`, in order. */
+export function childTypesOf(type) {
+    return Object.keys(ENCOUNTER_TYPES).filter((name) =>
+        ENCOUNTER_TYPES[name].parents.includes(type),
+    );
+}
+
+/** The top-level types, which a patient record can start. */
+export function topLevelTypes() {
+    return Object.keys(ENCOUNTER_TYPES).filter(
+        (name) => ENCOUNTER_TYPES[name].parents.length === 0,
+    );
+}
+
+/**
+ * The Admit form, started from a booking on the OT list: the booking's
+ * surgeon as consultant and its diagnosis. Its bed text is offered only when
+ * it does not already look like a "Ward / Bed" label written by an earlier
+ * admission. Times are left to the form.
+ */
+export function admissionFromBooking(booking) {
+    return {
+        encounter: { provider: booking?.addedBy || "", remarks: "" },
+        detail: {
+            admissionType: "elective",
+            diagnosis: booking?.diagnosis || "",
+            ward: "",
+            bed:
+                booking?.bed && !booking.bed.includes(" / ") ? booking.bed : "",
+        },
+    };
+}
+
+/**
+ * The Record operation form, started from a booking: what was planned, for
+ * staff to confirm or correct. Codes are copied separately, by the form, once
+ * the catalogue is loaded. Nothing links the two after saving.
+ */
+export function procedureFromBooking(booking) {
+    return {
+        encounter: { provider: booking?.addedBy || "", remarks: "" },
+        detail: {
+            anesthesia: booking?.anesthesia || "",
+            preopDiagnosis: booking?.diagnosis || "",
+            postopDiagnosis: booking?.diagnosis || "",
+            incisionTime: "",
+            closureTime: "",
+            assistants: "",
+            anesthetist: "",
+            scrubNurse: "",
+            findings: "",
+            steps: "",
+            implants: "",
+        },
+    };
+}
+
+/**
+ * The bed as the OT lists show it: "Ward / Bed", or whichever is given. The
+ * same rule as bedLabel in pb/pb_hooks/encounters.js, which writes it onto
+ * bookings.
+ */
+export function bedLabel(ward, bed) {
+    const w = String(ward || "").trim();
+    const b = String(bed || "").trim();
+    return w && b ? `${w} / ${b}` : w || b;
+}
+
+/**
+ * A detail record as the form edits it: only the type's own fields, so what
+ * is sent back holds nothing the server would refuse.
+ */
+export function detailFormValue(type, detailRecord) {
+    const out = {};
+    for (const field of ENCOUNTER_TYPES[type]?.fields ?? []) {
+        out[field] = detailRecord?.[field] ?? "";
+    }
+    return out;
 }

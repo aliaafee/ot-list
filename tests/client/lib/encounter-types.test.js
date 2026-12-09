@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
     ENCOUNTER_EXPAND,
     ENCOUNTER_TYPES,
+    admissionFromBooking,
+    bedLabel,
     canReadEncounters,
+    detailFormValue,
+    childTypesOf,
+    procedureFromBooking,
+    topLevelTypes,
     childEncountersFilter,
     encounterCodeRecordsOf,
     encounterDetailOf,
@@ -35,6 +41,7 @@ describe("the client registry matches the server's", () => {
             expect(type.codes).toBe(theirs.codes);
             expect(type.parents).toEqual(theirs.parents);
             expect(type.timing).toBe(theirs.timing);
+            expect(type.fields).toEqual(theirs.fields);
         });
     });
 
@@ -108,5 +115,80 @@ describe("tree filters", () => {
 
     it("refuses anything that is not a record id", () => {
         expect(() => childEncountersFilter('x" || true || "')).toThrow();
+    });
+});
+
+describe("what a row offers", () => {
+    it("a procedure can be added under an admission or a day case", () => {
+        expect(childTypesOf("admission")).toEqual(["procedure"]);
+        expect(childTypesOf("outpatient")).toEqual(["procedure"]);
+        expect(childTypesOf("procedure")).toEqual([]);
+    });
+
+    it("a record starts with an admission or a day case", () => {
+        expect(topLevelTypes()).toEqual(["admission", "outpatient"]);
+    });
+});
+
+describe("forms started from a booking", () => {
+    const booking = {
+        addedBy: "surgeon1",
+        diagnosis: "C5-6 disc prolapse",
+        anesthesia: "GA",
+        bed: "Bed-16",
+    };
+
+    it("Admit takes the booking's surgeon, diagnosis and planned bed", () => {
+        expect(admissionFromBooking(booking)).toEqual({
+            encounter: { provider: "surgeon1", remarks: "" },
+            detail: {
+                admissionType: "elective",
+                diagnosis: "C5-6 disc prolapse",
+                ward: "",
+                bed: "Bed-16",
+            },
+        });
+    });
+
+    it("Admit does not offer a bed an earlier admission wrote", () => {
+        expect(
+            admissionFromBooking({ ...booking, bed: "3B / 12" }).detail.bed,
+        ).toBe("");
+    });
+
+    it("Record operation starts from what was planned", () => {
+        const { encounter, detail } = procedureFromBooking(booking);
+        expect(encounter.provider).toBe("surgeon1");
+        expect(detail.anesthesia).toBe("GA");
+        expect(detail.preopDiagnosis).toBe("C5-6 disc prolapse");
+        expect(detail.postopDiagnosis).toBe("C5-6 disc prolapse");
+        expect(detail.incisionTime).toBe("");
+    });
+});
+
+describe("shared with the server", () => {
+    it("labels a bed as the server writes it onto bookings", () => {
+        for (const [ward, bed] of [
+            ["3B", "12"],
+            ["", "12"],
+            ["ICU", ""],
+            ["", ""],
+        ]) {
+            expect(bedLabel(ward, bed)).toBe(server.bedLabel(ward, bed));
+        }
+    });
+});
+
+describe("detailFormValue", () => {
+    it("keeps only the type's own fields, blank when missing", () => {
+        expect(
+            detailFormValue("admission", {
+                id: "d1",
+                encounter: "e1",
+                collectionName: "admissionEncounters",
+                ward: "3B",
+                bed: "12",
+            }),
+        ).toEqual({ admissionType: "", diagnosis: "", ward: "3B", bed: "12" });
     });
 });

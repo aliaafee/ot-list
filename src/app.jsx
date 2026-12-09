@@ -8,6 +8,8 @@ import MainLayout from "./pages/main-layout";
 import OtListPrint from "./pages/otlist-print";
 import Settings from "./pages/settings";
 import Patients from "./pages/patients";
+import PatientRecord from "./pages/patient-record";
+import Inpatients from "./pages/inpatients";
 import AllProcedures from "./pages/all-procedures";
 import NotFound from "./pages/not-found";
 import AdminBackups from "./pages/admin-backups";
@@ -52,6 +54,13 @@ export default function App() {
                         element={<SettingsDashboard />}
                     />
                     <Route path="/patients" element={<Patients />} />
+                    {/* Doctors and admins; the pages say so to anyone else,
+                        and the encounter collections refuse them anyway. */}
+                    <Route
+                        path="/patients/:patientId"
+                        element={<PatientRecord />}
+                    />
+                    <Route path="/inpatients" element={<Inpatients />} />
                     <Route path="/procedures" element={<AllProcedures />} />
                 </Route>
                 <Route path="/lists/:otDayId/print" element={<OtListPrint />} />

@@ -1151,3 +1151,52 @@ routerAdd(
     },
     $apis.requireAuth(),
 );
+
+// POST /api/encounters/record-operation
+// Records an operation from a booking on the OT list: a procedure encounter
+// linked to the booking, under the patient's open admission or day case, or
+// under a day case created for it when the patient was not admitted - in one
+// transaction (specs/encounters/README.md, "Screens").
+routerAdd(
+    "POST",
+    "/api/encounters/record-operation",
+    (e) => {
+        const authRecord = e.auth;
+        if (!authRecord) {
+            throw new UnauthorizedError("Authentication required");
+        }
+        const role = authRecord.getString("role");
+        if (!(role === "doctor" || role === "admin")) {
+            throw new ForbiddenError("Not authorized to record operations");
+        }
+
+        const { recordOperation, encounterExpand } = require(
+            `${__hooks}/encounters.js`,
+        );
+        const data = e.requestInfo().body;
+        let result = null;
+
+        try {
+            $app.runInTransaction((txApp) => {
+                result = recordOperation(txApp, authRecord, data);
+            });
+        } catch (error) {
+            console.error(
+                "[encounters/record-operation] Transaction error:",
+                error,
+            );
+            if (error instanceof NotFoundError) throw error;
+            throw new BadRequestError(error.message);
+        }
+
+        const record = $app.findRecordById("encounters", result.id);
+        $app.expandRecord(record, encounterExpand().split(","), null);
+        return e.json(200, {
+            success: true,
+            encounter: record,
+            parentId: result.parentId,
+            createdDayCase: result.createdDayCase,
+        });
+    },
+    $apis.requireAuth(),
+);

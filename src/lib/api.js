@@ -341,6 +341,35 @@ export const api = {
         });
     },
 
+    /**
+     * Record the operation done for a booking: a procedure encounter linked to
+     * it, under the patient's open admission or day case, or under a day case
+     * the server creates when the patient was not admitted. Resolves to
+     * `{ encounter, parentId, createdDayCase }`.
+     */
+    async recordOperation(bookedProcedureId, encounter, detail, codes) {
+        const response = await pb.send("/api/encounters/record-operation", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                bookedProcedureId,
+                encounter,
+                ...(detail ? { detail } : {}),
+                ...(codes !== undefined ? { codes } : {}),
+            }),
+        });
+
+        if (!response.success) {
+            throw new Error(
+                response.message || "Failed to record the operation.",
+            );
+        }
+
+        return response;
+    },
+
     /** Mark an encounter entered in error. Nothing is deleted. */
     async markEncounterEnteredInError(id, reason) {
         return encounterRequest("/api/encounters/mark-entered-in-error", {

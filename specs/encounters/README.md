@@ -263,6 +263,7 @@ const ENCOUNTER_TYPES = {
         withinParent: false,
         onePerPatientOpen: true,            // one open admission per patient
         codes: null,
+        afterWrite: syncAdmissionBeds,      // the bed onto the OT list
     },
     outpatient: {
         detail: "outpatientEncounters",
@@ -292,7 +293,9 @@ const ENCOUNTER_TYPES = {
 | `withinParent` | whether its times must fall inside its parent's |
 | `onePerPatientOpen` | whether a patient may have only one open encounter of this type |
 | `codes` | the NSPC codes table, if the type is coded |
+| `fields` | the detail fields a client may write; any other is refused |
 | `validateDetail` | optional; checks the type's own detail fields against the encounter |
+| `afterWrite` | optional; runs in the same transaction after a create or update, and when the encounter is unmarked from entered in error |
 
 A future progress note, for example, would be
 `{ detail: "noteEncounters", parents: ["admission", "outpatient", "procedure"], timing: "instant", withinParent: false, … }`.
@@ -485,6 +488,17 @@ unique index on its `encounter` field makes the back-relation one-to-one;
 `encounterDetailOf` in `src/lib/encounter-types.js` reads either shape.
 - `POST /api/encounters/mark-entered-in-error`: `{ id, reason }`, or
   `{ id, undo: true }` for an admin. See "Entered in error".
+- `POST /api/encounters/record-operation`: `{ bookedProcedureId, encounter,
+  detail?, codes? }`. Records the operation for a booking from the OT list.
+  The procedure goes under the patient's open, live admission; else under
+  their latest open outpatient encounter; else the route first creates an
+  outpatient encounter for it (`visitType` `dayCase`, starting when the
+  operation starts, its diagnosis taken from the booking), left open to be
+  closed when the patient leaves. `parent` and `detail.bookedProcedure` are
+  set by the route, not the client. Everything is one transaction, so a
+  refused procedure (for example a booking already linked) leaves no day case
+  behind. Answers `{ success, encounter, parentId, createdDayCase }`.
+  The choice of parent is the pure `chooseOperationParent`.
 
 Moving an encounter to a different parent is not offered. A procedure recorded
 under the wrong admission is marked entered in error and recorded again under
@@ -492,6 +506,27 @@ the right one, which leaves a trace of the mistake.
 
 Closing an encounter is `update` with `endedAt`. The client offers it as
 "Discharge" on an admission and "Close visit" on an outpatient encounter.
+
+### Beds on the OT list
+
+Receptionists print the OT lists and cannot read encounters, yet the list
+must show the bed a patient was admitted to. So the admission's bed is copied
+onto the bookings: the admission's `afterWrite`, `syncAdmissionBeds`, writes
+`bedLabel(ward, bed)` ("3B / 12", or whichever part is set) into
+`bookedProcedures.bed` of the patient's non-removed bookings on OT days from
+the later of the admission date and today, to the discharge date if there is
+one (`bedWindow`). Dates are hospital dates (`hospitalDateOf`).
+
+- It runs on admit, on every admission update (so "Move bed" and "Discharge"
+  both apply), and on unmark from entered in error.
+- Past OT days are never rewritten, so a list printed before a bed move still
+  matches what is stored.
+- Marking an admission entered in error does not clear the bed it wrote;
+  the booking's bed is then corrected by hand, as before encounters existed.
+- The booking's `bed` stays editable. An admission update overwrites it again
+  within its window.
+- Nothing in the booking carries encounter data beyond this text, so
+  receptionists still read no encounter (invariant 3).
 
 ### Validation
 
@@ -765,13 +800,35 @@ patients ─┬ bookedProcedures ─┬ bookedProcedureCodes / procedureChecklis
 
 None at present.
 
+## Screens
+
+All are for doctors and admins (`canReadEncounters`); receptionists see none
+of them. They read through `src/lib/encounter-types.js` and write through the
+`api.js` wrappers, and stay live by subscribing with their filter.
+
+- **Patient record**, `/patients/:patientId`, opened from "Open record" on the
+  Patients page. The patient's encounters as a tree, loaded a level at a time.
+  "Admit" and "New day case" at the top; on each node Edit, Discharge or
+  Close visit, Move bed (admissions), "Add <child type>" and Mark entered in
+  error (admins also Unmark). Entries in error are hidden unless
+  "Show entries in error" is on.
+- **On the OT list**, in an expanded booking (`booking-encounter-actions.jsx`):
+  "Admit", which opens the admission form with now as the start and the
+  booking's bed offered (`admissionFromBooking`); once admitted, the admission
+  time and bed with Move bed and Discharge. "Record operation", which opens
+  the procedure form filled from the booking (`procedureFromBooking`: codes,
+  anaesthesia, diagnosis) and calls `record-operation`; the form says whether
+  it will go under the admission or create a day case. Once recorded,
+  "Operation recorded". And a link to the patient record.
+- **Inpatients**, `/inpatients`, in the title bar. Open live admissions, by
+  bed, with days since admission, Move bed and Discharge; then open day cases
+  with Close visit.
+
+Datetime inputs show and take hospital time (`toHospitalInput`,
+`fromHospitalInput` in `src/utils/dates.jsx`), never the browser's zone.
+
 ## What is not built yet
 
-- **Any screen.** The patient tree, the encounter forms, "Discharge" and
-  "Close visit", the entered-in-error toggle. They read through
-  `src/lib/encounter-types.js` (`ENCOUNTER_EXPAND`, the tree filters,
-  `encounterDetailOf`, `encounterCodeRecordsOf`, `canReadEncounters`) and
-  write through the `api.js` wrappers.
 - **Layer 3 tests.** Until they exist, the route behaviour (closed writes,
   receptionists reading nothing, roll-back, the rules against real rows) was
   checked by hand against a copy of a database.
@@ -802,7 +859,9 @@ None at present.
 10. A booking is linked to at most one live procedure encounter, and only by
     hand. Completing a booking creates no encounter.
 11. A booking and its procedure encounter are separate records. Neither is
-    updated to follow the other; code snapshots are never refreshed.
+    updated to follow the other; code snapshots are never refreshed. The one
+    exception is `bookedProcedures.bed`, which mirrors the open admission's
+    bed on present and future OT days ("Beds on the OT list").
 12. `childCount` counts live children, kept by the routes.
 
 ## File index
@@ -811,11 +870,19 @@ None at present.
 |---|---|
 | [`pb/pb_migrations/1790700000_renamed_procedures_to_bookedProcedures.js`](../../pb/pb_migrations/1790700000_renamed_procedures_to_bookedProcedures.js) | Renames `procedures` and `procedureCodes`. |
 | [`pb/pb_migrations/1790700001_created_encounters.js`](../../pb/pb_migrations/1790700001_created_encounters.js) | The five encounter collections, their rules and indexes. |
-| [`pb/pb_hooks/encounters.js`](../../pb/pb_hooks/encounters.js) | Type registry, `validateEncounter`, `validateMarkInError`, the writes, `encounterExpand`. |
-| [`pb/pb_hooks/transactions.pb.js`](../../pb/pb_hooks/transactions.pb.js) | The three `/api/encounters/*` routes. |
+| [`pb/pb_hooks/encounters.js`](../../pb/pb_hooks/encounters.js) | Type registry, `validateEncounter`, `validateMarkInError`, the writes, `recordOperation`, `syncAdmissionBeds`, `encounterExpand`. |
+| [`pb/pb_hooks/app-settings.js`](../../pb/pb_hooks/app-settings.js) | `hospitalDateOf`, the hospital date of a stored timestamp. |
+| [`pb/pb_hooks/transactions.pb.js`](../../pb/pb_hooks/transactions.pb.js) | The four `/api/encounters/*` routes. |
 | [`pb/pb_hooks/procedure-codes.js`](../../pb/pb_hooks/procedure-codes.js) | `syncCodes`, shared by bookings and procedure encounters. |
 | [`src/lib/encounter-types.js`](../../src/lib/encounter-types.js) | Display registry, `ENCOUNTER_EXPAND`, tree filters, readers. |
-| [`src/lib/api.js`](../../src/lib/api.js) | `createEncounter`, `updateEncounter`, `markEncounterEnteredInError`, `unmarkEncounterEnteredInError`. |
+| [`src/lib/api.js`](../../src/lib/api.js) | `createEncounter`, `updateEncounter`, `markEncounterEnteredInError`, `unmarkEncounterEnteredInError`, `recordOperation`. |
+| [`src/utils/dates.jsx`](../../src/utils/dates.jsx) | `toHospitalInput`, `fromHospitalInput`, `hospitalNowInput`. |
+| [`src/pages/patient-record.jsx`](../../src/pages/patient-record.jsx) | The patient record page. |
+| [`src/pages/inpatients.jsx`](../../src/pages/inpatients.jsx) | The inpatients list. |
+| [`src/components/encounters/`](../../src/components/encounters/) | The tree, the form, the summary, the OT list actions, the live-list hooks. |
+| [`src/modals/encounter-form-modal.jsx`](../../src/modals/encounter-form-modal.jsx), [`encounter-small-modals.jsx`](../../src/modals/encounter-small-modals.jsx) | The encounter form; Discharge / Close visit, Move bed, Mark entered in error. |
+| [`src/components/date-time-field.jsx`](../../src/components/date-time-field.jsx) | A datetime input in hospital time. |
+| [`tests/hooks/app-settings.test.js`](../../tests/hooks/app-settings.test.js) | `hospitalDateOf`. |
 | [`tests/hooks/encounters.test.js`](../../tests/hooks/encounters.test.js) | Every rule, against a test registry; the real registry's conventions. |
 | [`tests/hooks/procedure-codes.test.js`](../../tests/hooks/procedure-codes.test.js) | `syncCodes` and the booking wrapper. |
 | [`tests/client/lib/encounter-types.test.js`](../../tests/client/lib/encounter-types.test.js) | The client registry matches the server's; readers and filters. |

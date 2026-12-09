@@ -143,20 +143,21 @@ const { syncProcedureCodes } = require(`${__hooks}/procedure-codes.js`);
 |---|---|
 | `transactions.pb.js` | All custom write routes, each inside `runInTransaction`. |
 | `procedure-codes.js` | `syncCodes` (delete and recreate, for booking and encounter codes) and its booking wrapper `syncProcedureCodes`, `PROCEDURE_EXPAND`, report rendering. |
-| `encounters.js` | The encounter type registry, `validateEncounter` (pure), and the encounter writes. See [specs/encounters/README.md](specs/encounters/README.md). |
+| `encounters.js` | The encounter type registry, `validateEncounter` (pure), the encounter writes, recording an operation from a booking, and copying an admission's bed onto its bookings. See [specs/encounters/README.md](specs/encounters/README.md). |
 | `procedure-checklists.js` | `assembleChecklist` (pure), reconciliation, `syncProcedureChecklist`. |
 | `checklist-templates-io.js` | Template export and import. |
 | `checklist-validation.pb.js` | Refuses template item keys starting `custom-`. |
 | `auto_tracking.pb.js` | Stamps `creator`/`updater` on collection API writes. |
 | `reports.pb.js`, `reports.js`, `templates/` | The printable list, `GET /api/lists/{otDayId}/html`. |
 | `procedure-search.js` | The All Procedures page: its paged table, `GET /api/procedures/search`, and CSV export, `GET /api/procedures/csv` (routes in `reports.pb.js`). `buildProcedureConditions` is the only place its search and filters become a query; it is SQL, not a filter string, so the same expressions can count the matches. |
-| `app-settings.js` | `todayDate(app)`. |
+| `app-settings.js` | `todayDate(app)`, `hospitalDateOf(app, value)`. |
 
 Routes: `add-procedure-with-patient`, `bulk-update-procedures`, `add-pac-status`,
 `ot-days/bulk-create`, `update-patient`, `set-checklist-item`, `add-checklist-item`,
 `remove-checklist-item`, `rebuild-checklist`, `preview-checklist`,
 `export-checklist-templates`, `import-checklist-templates`, `encounters/create`,
-`encounters/update`, `encounters/mark-entered-in-error` (all under `/api/`).
+`encounters/update`, `encounters/mark-entered-in-error`, `encounters/record-operation`
+(all under `/api/`).
 
 **Writes go through routes, not the collection API.** Direct create and update on
 `bookedProcedures`, update on `patients`, and all writes to `procedureChecklistItems`
@@ -303,6 +304,11 @@ pb.collection("procedureChecklistItems").subscribe("*", handler, { filter });
 
 Without it, two instances share a subscription key and the newly mounted one never
 receives events. Always unsubscribe in the effect cleanup.
+
+**Beds.** `bookedProcedures.bed` on present and future OT days is written by
+the open admission (`syncAdmissionBeds`), because receptionists print the lists
+but cannot read encounters. It is the one booking field an encounter updates;
+see "Beds on the OT list" in the encounters spec.
 
 **Expand strings.** The procedure expand
 (`…bookedProcedureCodes_via_procedure.concept,bookedProcedureCodes_via_procedure.spinalLevels`)

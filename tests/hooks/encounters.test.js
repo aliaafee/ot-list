@@ -450,3 +450,66 @@ describe("the real registry", () => {
         });
     });
 });
+
+describe("the admitted bed on bookings (README, Beds on the OT list)", () => {
+    const { bedLabel, bedWindow } = loadHook("encounters.js");
+
+    it("shows ward and bed together, or whichever is given", () => {
+        expect(bedLabel("3B", "12")).toBe("3B / 12");
+        expect(bedLabel("", "12")).toBe("12");
+        expect(bedLabel("ICU", " ")).toBe("ICU");
+        expect(bedLabel("", "")).toBe("");
+    });
+
+    it("reaches bookings from the admission date while it is open", () => {
+        expect(bedWindow("2026-12-10", "", "2026-12-08")).toEqual({
+            from: "2026-12-10",
+            to: null,
+        });
+    });
+
+    it("never rewrites a past day's booking", () => {
+        expect(bedWindow("2026-12-01", "", "2026-12-08")).toEqual({
+            from: "2026-12-08",
+            to: null,
+        });
+    });
+
+    it("stops at the discharge date", () => {
+        expect(bedWindow("2026-12-01", "2026-12-12", "2026-12-08")).toEqual({
+            from: "2026-12-08",
+            to: "2026-12-12",
+        });
+    });
+
+    it("a discharge before today reaches no booking", () => {
+        expect(bedWindow("2026-12-01", "2026-12-05", "2026-12-08")).toBeNull();
+    });
+});
+
+describe("where a recorded operation goes", () => {
+    const { chooseOperationParent } = loadHook("encounters.js");
+    const enc = (id, type, startedAt) => ({ id, type, startedAt });
+
+    it("under the patient's open admission", () => {
+        expect(
+            chooseOperationParent([
+                enc("d1", "outpatient", T("07:00")),
+                enc("a1", "admission", T("06:00")),
+            ]).id,
+        ).toBe("a1");
+    });
+
+    it("else under the latest open day case", () => {
+        expect(
+            chooseOperationParent([
+                enc("d1", "outpatient", T("07:00")),
+                enc("d2", "outpatient", T("09:00")),
+            ]).id,
+        ).toBe("d2");
+    });
+
+    it("else nowhere, and the route creates a day case", () => {
+        expect(chooseOperationParent([])).toBeNull();
+    });
+});

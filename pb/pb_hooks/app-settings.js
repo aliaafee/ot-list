@@ -35,4 +35,32 @@ function todayDate(app) {
     }
 }
 
-module.exports = { APP_SETTINGS_ID, todayDate };
+/**
+ * The hospital's date, "YYYY-MM-DD", on which a stored timestamp fell. For
+ * comparing a moment (an admission, a discharge) with calendar dates (an OT
+ * day). Empty for an empty or unreadable value.
+ *
+ * @param {number} [offsetMinutes] - the hospital's UTC offset; read from the
+ *   settings when omitted. A test passes it, so no app is needed.
+ */
+function hospitalDateOf(app, value, offsetMinutes) {
+    const ms = Date.parse(
+        String(value || "")
+            .trim()
+            .replace(" ", "T"),
+    );
+    if (Number.isNaN(ms)) return "";
+    let offset = offsetMinutes;
+    if (offset === undefined) {
+        try {
+            offset = app
+                .findRecordById("appSettings", APP_SETTINGS_ID)
+                .getInt("utcOffsetMinutes");
+        } catch (err) {
+            offset = 0;
+        }
+    }
+    return new Date(ms + offset * 60000).toISOString().slice(0, 10);
+}
+
+module.exports = { APP_SETTINGS_ID, hospitalDateOf, todayDate };

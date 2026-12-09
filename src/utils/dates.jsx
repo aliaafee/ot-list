@@ -82,3 +82,35 @@ export function formatDate(date) {
 export function formateDateLong(date) {
     return calendarDate(date).format("dddd, DD MMM YYYY ");
 }
+
+/**
+ * A stored timestamp as the value of an `<input type="datetime-local">`
+ * ("YYYY-MM-DDTHH:mm") on the hospital's clock. That input has no zone of its
+ * own, so the conversion is done here rather than by the browser. Empty for
+ * an empty value.
+ */
+export function toHospitalInput(value) {
+    if (!value) return "";
+    const time = hospitalTime(value);
+    return time.isValid() ? time.format("YYYY-MM-DDTHH:mm") : "";
+}
+
+/**
+ * What a datetime-local input holds, read as the hospital's wall clock, as a
+ * UTC ISO timestamp to store. Empty for an empty or partial value.
+ */
+export function fromHospitalInput(input) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(
+        String(input || ""),
+    );
+    if (!match) return "";
+    const [, y, mo, d, h, mi] = match.map(Number);
+    const offset = hospitalUtcOffset() ?? -new Date().getTimezoneOffset();
+    const ms = Date.UTC(y, mo - 1, d, h, mi) - offset * 60000;
+    return new Date(ms).toISOString();
+}
+
+/** Now, as a datetime-local value on the hospital's clock. */
+export function hospitalNowInput() {
+    return toHospitalInput(new Date().toISOString());
+}

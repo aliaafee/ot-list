@@ -8,10 +8,18 @@ import { useState } from "react";
 import { Link, useLocation } from "react-router";
 import { twMerge } from "tailwind-merge";
 import Logo from "./logo";
+import { canReadEncounters } from "@/lib/encounter-types";
 
 const Sections = [
     { name: "lists", label: "Lists", link: "/lists" },
     { name: "patients", label: "Patients", link: "/patients" },
+    {
+        name: "inpatients",
+        label: "Inpatients",
+        link: "/inpatients",
+        // Encounters are not readable by receptionists.
+        visible: (user) => canReadEncounters(user?.role),
+    },
     {
         name: "procedures",
         label: "Procedures",
@@ -51,7 +59,9 @@ function TitleBar() {
                         </Link>
                     </div>
                     <div className="items-end gap-1 hidden sm:flex">
-                        {Sections.map(({ name, label, link, icon }) => (
+                        {Sections.filter(
+                            ({ visible }) => !visible || visible(user),
+                        ).map(({ name, label, link, icon }) => (
                             <Link
                                 key={name}
                                 className={twMerge(
@@ -117,7 +127,9 @@ function TitleBar() {
             )}
             {showMenu && (
                 <MenuModal
-                    sections={Sections}
+                    sections={Sections.filter(
+                        ({ visible }) => !visible || visible(user),
+                    )}
                     onClose={() => setShowMenu(false)}
                 />
             )}
