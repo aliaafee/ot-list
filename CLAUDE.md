@@ -30,12 +30,12 @@ npm run release    # build + zip into releases/ot-list-v<version>.zip
 npm run codes -- list | new <ver> | publish <ver> [--dry-run] [--stamp]
 ```
 
-Both `dev` and `pb:serve` must be running for local work.
+Both `dev` and `pb:serve` must be running for local work. PocketBase must be
+downloaded separately and extracted into `pb/` (`pb/pocketbase.exe` on Windows).
 
 On Windows, run Vitest from a path with an upper-case drive letter (`D:\...`).
 From `d:\...` it loads itself twice and every test file fails with "Vitest
-failed to find the runner" before any test runs. PocketBase must be
-downloaded separately and extracted into `pb/` (`pb/pocketbase.exe` on Windows).
+failed to find the runner" before any test runs.
 
 Verification is `npm test`, `npm run lint`, `npm run build`, and, for anything
 the unit tests cannot see, exercising the change against a running PocketBase.
