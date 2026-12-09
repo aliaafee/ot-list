@@ -36,23 +36,40 @@ const PROCEDURE_EXPAND = [
  * `displayTerm` and `catalogueRelease` are stamped from the concept as it
  * reads today, so an old procedure keeps printing the way it was coded even
  * after a later catalogue release rewords or retires that concept.
+ *
+ * Bookings and performed procedures keep their codes in different tables
+ * (bookedProcedureCodes, procedureEncounterCodes) with the same fields and a
+ * different owner field, so the table and owner are arguments. Everything
+ * else - lookup, snapshots, the uncoded rule - is shared, so the two cannot
+ * drift (specs/encounters/plan.md, "Coding the performed procedure").
+ *
+ * @param {Object} target
+ * @param {string} target.collection - "bookedProcedureCodes" or
+ *   "procedureEncounterCodes"
+ * @param {string} target.ownerField - the relation to the owner: "procedure"
+ *   or "encounter"
+ * @param {Object} target.owner - the owning record
  */
-function syncProcedureCodes(txApp, procedureRecord, codes) {
+function syncCodes(
+    txApp,
+    { collection: collectionName, ownerField, owner },
+    codes,
+) {
     if (!Array.isArray(codes)) {
-        throw new BadRequestError("procedure.procedureCodes must be an array");
+        throw new BadRequestError("procedureCodes must be an array");
     }
 
     const existing = txApp.findRecordsByFilter(
-        "bookedProcedureCodes",
-        "procedure = {:procedure}",
+        collectionName,
+        `${ownerField} = {:owner}`,
         "",
         0,
         0,
-        { procedure: procedureRecord.id },
+        { owner: owner.id },
     );
     existing.forEach((record) => txApp.delete(record));
 
-    const collection = txApp.findCollectionByNameOrId("bookedProcedureCodes");
+    const collection = txApp.findCollectionByNameOrId(collectionName);
 
     codes.forEach((code, index) => {
         let concept;
@@ -100,7 +117,7 @@ function syncProcedureCodes(txApp, procedureRecord, codes) {
         const isUncoded = code.conceptId === UNCODED_CONCEPT_ID;
 
         const record = new Record(collection);
-        record.set("procedure", procedureRecord.id);
+        record.set(ownerField, owner.id);
         record.set("concept", concept.id);
         record.set("freeText", code.freeText || "");
         record.set(
@@ -119,11 +136,26 @@ function syncProcedureCodes(txApp, procedureRecord, codes) {
         record.set("catalogueRelease", concept.getString("catalogueRelease"));
         record.set(
             "displayTerm",
-            isUncoded ? code.freeText || "" : concept.getString("preferredTerm"),
+            isUncoded
+                ? code.freeText || ""
+                : concept.getString("preferredTerm"),
         );
 
         txApp.save(record);
     });
+}
+
+/** A booking's codes: syncCodes into bookedProcedureCodes. */
+function syncProcedureCodes(txApp, procedureRecord, codes) {
+    syncCodes(
+        txApp,
+        {
+            collection: "bookedProcedureCodes",
+            ownerField: "procedure",
+            owner: procedureRecord,
+        },
+        codes,
+    );
 }
 
 /**
@@ -152,7 +184,8 @@ function describeProcedureCodes(app, procedureRecord) {
     );
 
     const lines = codes.map((code) => {
-        const term = code.getString("displayTerm") || code.getString("freeText");
+        const term =
+            code.getString("displayTerm") || code.getString("freeText");
 
         const qualifiers = [];
         const laterality = code.getString("laterality");
@@ -174,9 +207,7 @@ function describeProcedureCodes(app, procedureRecord) {
             });
         }
 
-        return qualifiers.length
-            ? `${term} (${qualifiers.join(", ")})`
-            : term;
+        return qualifiers.length ? `${term} (${qualifiers.join(", ")})` : term;
     });
 
     return lines.join(" + ");
@@ -186,5 +217,6 @@ module.exports = {
     PROCEDURE_EXPAND,
     UNCODED_CONCEPT_ID,
     describeProcedureCodes,
+    syncCodes,
     syncProcedureCodes,
 };
