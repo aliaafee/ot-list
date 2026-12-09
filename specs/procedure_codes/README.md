@@ -326,9 +326,16 @@ transaction hooks in
 sends the whole `procedureCodes` array, and it is set aside from the rest of
 the procedure fields and written after the procedure has an id).
 
-`syncProcedureCodes`:
+The work is done by `syncCodes(txApp, { collection, ownerField, owner }, codes)`;
+`syncProcedureCodes` is its booking wrapper (`bookedProcedureCodes`, owner field
+`procedure`). A performed procedure's codes go through the same function into
+`procedureEncounterCodes`, owner field `encounter`, from the encounter routes
+([`specs/encounters/README.md`](../encounters/README.md)), so the two tables
+cannot drift apart in how codes are resolved and snapshotted.
 
-1. Deletes every existing `bookedProcedureCodes` row for the procedure and recreates
+`syncCodes`:
+
+1. Deletes every existing row for the owner and recreates
    from the payload (wholesale replace — `position` shifts on any add/remove, so
    a diff would be mostly rewrites).
 2. Resolves `code.conceptId` → concept record; an unknown id is a

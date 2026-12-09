@@ -1,8 +1,10 @@
-# Plan: encounters schema, and renaming `procedures` to `bookedProcedures`
+# Encounters, and the booking tables renamed
 
-Status: proposed. Nothing here has been applied yet.
+Status: the data layer is implemented: both migrations, the type registry and
+rules, the routes, the client wrappers and tests. No screen uses encounters
+yet; see [What is not built yet](#what-is-not-built-yet).
 
-Two changes, in this order:
+This began as the plan for two changes, in this order:
 
 1. Rename the `procedures` collection to `bookedProcedures`, and its codes table
    `procedureCodes` to `bookedProcedureCodes`.
@@ -175,24 +177,16 @@ procedure" or "a code" in general.
    or what happens to a mistaken entry. Both are settled below, by the type
    registry and by marking entries in error instead of deleting them.
 
-### Migration strategy
+### Migrations
 
-The seven draft migrations (`1784714286` to `1784715000`) are on an unmerged
-branch and in no release. **Delete them and replace them with one migration.**
-They are not part of any real database's history, so the append-only rule does
-not apply.
+The seven draft migrations (`1784714286` to `1784715000`) were on an unmerged
+branch and in no release, so they were dropped rather than corrected: the
+`encounters` branch was recreated from `main`, and the draft is kept only as the
+local branch `encounters-draft`. A database that applied the drafts (none is
+known) needs the four draft collections and their seven `_migrations` rows
+removed by hand before the new migration runs.
 
-If your dev database has already applied them, either:
-
-- reset the dev data directory, or
-- delete the four draft collections in the PocketBase admin UI and remove their
-  seven rows from the `_migrations` table, then restart.
-
-If any of those migrations has reached a database you care about, do not delete
-them. Instead, add one migration that renames `ecounters` and
-`ecounterProcedures` and then applies the rest of the changes below.
-
-The new migration is
+The migration is
 `pb/pb_migrations/1790700001_created_encounters.js`, timestamped after the
 rename. Collection ids are fixed, following the `pbc_5001…` pattern of the
 checklist migration, so that later migrations and hooks can name them. They are
@@ -346,6 +340,9 @@ with a reason, by whom and when.
   entering the correct one.
 - Unmarking is allowed for admins only, through the same route. It re-runs the
   rules, and is refused while the encounter's parent is itself in error.
+  Unmarking clears the reason, by whom and when: until edit history exists,
+  only the current marking is kept.
+- An encounter marked in error cannot be edited. Unmark it first.
 - Marking decrements the parent's `childCount` and unmarking increments it, in
   the same transaction, so the count always means "children not in error".
 - There is no delete route. The `deleteRule` on every encounter collection is
@@ -476,9 +473,16 @@ rules need other rows to check.
   coded) in one `runInTransaction`. Increments the parent's `childCount`.
   Stamps `creator`/`updater` itself, since `auto_tracking.pb.js` only sees
   collection API writes.
-- `POST /api/encounters/update`: the same body with `id`. Cannot change `type`,
-  `patient` or `parent`. Codes are replaced only when `codes` is present, so an
-  edit to the remarks cannot wipe them.
+- `POST /api/encounters/update`: `{ id, encounter?, detail?, codes? }`, with
+  only the fields that change. Cannot change `type`, `patient` or `parent`
+  (they may be sent unchanged). Codes are replaced only when `codes` is
+  present, so an edit to the remarks cannot wipe them.
+
+Each route answers `{ success: true, encounter }` with the encounter expanded
+by `encounterExpand()`. A field the type does not have is refused, not
+ignored. The detail row expands as a single object, not a list, because the
+unique index on its `encounter` field makes the back-relation one-to-one;
+`encounterDetailOf` in `src/lib/encounter-types.js` reads either shape.
 - `POST /api/encounters/mark-entered-in-error`: `{ id, reason }`, or
   `{ id, undo: true }` for an admin. See "Entered in error".
 
@@ -492,8 +496,9 @@ Closing an encounter is `update` with `endedAt`. The client offers it as
 ### Validation
 
 A pure function in `pb/pb_hooks/encounters.js`,
-`validateEncounter(registry, encounter, { parent, children, openSiblings, existingForBooking })`,
-so it can be unit-tested (layer 2). The route loads the other rows inside the
+`validateEncounter(registry, encounter, { existing, detail, hasCodes, parent, children, openOfSameType, booking, otherEncountersForBooking })`,
+so it can be unit-tested (layer 2). It returns a list of messages, empty when
+the encounter is valid; the route refuses with all of them at once. The route loads the other rows inside the
 transaction and passes them in. Rules, all driven by the registry:
 
 - The type exists, and `detail` and `codes` are present only if the registry
@@ -508,7 +513,8 @@ transaction and passes them in. Rules, all driven by the registry:
   or edited under a closed parent; only its times are checked.
 - **Closing a parent:** setting or moving a parent's `endedAt`, or moving its
   `startedAt` later, is refused if any child with `withinParent`, not in error,
-  would then fall outside it.
+  would then fall outside it, or is a `period` still open (a patient cannot be
+  discharged while still in the operating room).
 - **One open per patient** (types with `onePerPatientOpen`): creating one, or
   reopening one by clearing `endedAt`, is refused while the patient has another
   open encounter of that type, not in error.
@@ -578,13 +584,18 @@ cannot be set without `incisionTime`. The parent's window constrains
   encounter collection are refused, and that a failed detail or codes write rolls back
   the encounter row.
 
-### Spec
+### Adding an encounter type
 
-When implemented, this file becomes `specs/encounters/README.md`, with an
-invariants section and a file index like the other specs. Its section on adding
-a type is the checklist for future types: the migration, the registry entry,
-the client registry entry, the expand string, a test. Also add `encounters` to
-the CLAUDE.md data model and spec list.
+1. A migration that adds the value to `encounters.type` and, if the type has
+   fields of its own, creates `<type>Encounters` (unique `encounter` relation,
+   doctor-or-admin read rule, closed writes, the next `pbc_6001…` id).
+2. An entry in `ENCOUNTER_TYPES` in `pb/pb_hooks/encounters.js`, with
+   `validateDetail` if the type has rules of its own.
+3. An entry in `ENCOUNTER_TYPES` in `src/lib/encounter-types.js` with its labels.
+   `tests/client/lib/encounter-types.test.js` fails until the two match.
+4. Tests for any new rule in `tests/hooks/encounters.test.js`.
+
+The routes, the expand and the tree need no change.
 
 ---
 
@@ -754,17 +765,57 @@ patients ─┬ bookedProcedures ─┬ bookedProcedureCodes / procedureChecklis
 
 None at present.
 
-## Order of work
+## What is not built yet
 
-1. Rename migration plus every code change in Part 1. Run `npm test`,
-   `npm run lint` and `npm run build`, then smoke-test the day view, search, CSV
-   export, the printable list and the MCP server against a running PocketBase.
-2. On the `encounters` branch, rebased onto the result: delete the seven draft
-   migrations and add `1790700001_created_encounters.js`.
-3. Generalise `syncProcedureCodes` into `syncCodes`, with its test. Existing
-   booking tests must pass unchanged.
-4. Add `encounters.js` (registry and `validateEncounter`) and its tests, the
-   three routes, the `api.js` wrappers, and `src/lib/encounter-types.js`.
-5. Turn this plan into `specs/encounters/README.md`, add `procedureEncounterCodes`
-   to the write-path section of `specs/procedure_codes/README.md`, and update
-   CLAUDE.md.
+- **Any screen.** The patient tree, the encounter forms, "Discharge" and
+  "Close visit", the entered-in-error toggle. They read through
+  `src/lib/encounter-types.js` (`ENCOUNTER_EXPAND`, the tree filters,
+  `encounterDetailOf`, `encounterCodeRecordsOf`, `canReadEncounters`) and
+  write through the `api.js` wrappers.
+- **Layer 3 tests.** Until they exist, the route behaviour (closed writes,
+  receptionists reading nothing, roll-back, the rules against real rows) was
+  checked by hand against a copy of a database.
+- **Edit history** of encounters.
+- **The MCP server** does not expose encounters; it signs in as a superuser,
+  so who may use it must be decided first.
+
+## Invariants
+
+1. Every encounter has one `encounters` row; a type with a detail table has
+   exactly one detail row, linked by a unique `encounter`. Codes point at the
+   `encounters` row.
+2. All writes to the encounter collections go through `/api/encounters/*`;
+   every collection rule for create, update and delete is `null`.
+3. Doctors and admins read encounters; receptionists read none, of any type.
+   Server code that serves receptionists never returns encounter data.
+4. `type`, `patient` and `parent` never change after creation, so the tree has
+   no cycles.
+5. The type registry in `pb/pb_hooks/encounters.js` is the only statement of
+   the rules. The client's copy holds display data and must match it.
+6. Nothing is deleted through the app. A mistake is marked entered in error,
+   children before parents, and is ignored by every rule.
+7. A child with `withinParent` lies inside its parent's times; a parent cannot
+   close before such a child ends.
+8. A procedure runs `startedAt ≤ incisionTime ≤ closureTime ≤ endedAt`, where
+   set; `startedAt`/`endedAt` are into and out of the operating room.
+9. A patient has at most one open, live admission.
+10. A booking is linked to at most one live procedure encounter, and only by
+    hand. Completing a booking creates no encounter.
+11. A booking and its procedure encounter are separate records. Neither is
+    updated to follow the other; code snapshots are never refreshed.
+12. `childCount` counts live children, kept by the routes.
+
+## File index
+
+| File | Role |
+|---|---|
+| [`pb/pb_migrations/1790700000_renamed_procedures_to_bookedProcedures.js`](../../pb/pb_migrations/1790700000_renamed_procedures_to_bookedProcedures.js) | Renames `procedures` and `procedureCodes`. |
+| [`pb/pb_migrations/1790700001_created_encounters.js`](../../pb/pb_migrations/1790700001_created_encounters.js) | The five encounter collections, their rules and indexes. |
+| [`pb/pb_hooks/encounters.js`](../../pb/pb_hooks/encounters.js) | Type registry, `validateEncounter`, `validateMarkInError`, the writes, `encounterExpand`. |
+| [`pb/pb_hooks/transactions.pb.js`](../../pb/pb_hooks/transactions.pb.js) | The three `/api/encounters/*` routes. |
+| [`pb/pb_hooks/procedure-codes.js`](../../pb/pb_hooks/procedure-codes.js) | `syncCodes`, shared by bookings and procedure encounters. |
+| [`src/lib/encounter-types.js`](../../src/lib/encounter-types.js) | Display registry, `ENCOUNTER_EXPAND`, tree filters, readers. |
+| [`src/lib/api.js`](../../src/lib/api.js) | `createEncounter`, `updateEncounter`, `markEncounterEnteredInError`, `unmarkEncounterEnteredInError`. |
+| [`tests/hooks/encounters.test.js`](../../tests/hooks/encounters.test.js) | Every rule, against a test registry; the real registry's conventions. |
+| [`tests/hooks/procedure-codes.test.js`](../../tests/hooks/procedure-codes.test.js) | `syncCodes` and the booking wrapper. |
+| [`tests/client/lib/encounter-types.test.js`](../../tests/client/lib/encounter-types.test.js) | The client registry matches the server's; readers and filters. |

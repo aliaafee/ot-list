@@ -30,7 +30,11 @@ npm run release    # build + zip into releases/ot-list-v<version>.zip
 npm run codes -- list | new <ver> | publish <ver> [--dry-run] [--stamp]
 ```
 
-Both `dev` and `pb:serve` must be running for local work. PocketBase must be
+Both `dev` and `pb:serve` must be running for local work.
+
+On Windows, run Vitest from a path with an upper-case drive letter (`D:\...`).
+From `d:\...` it loads itself twice and every test file fails with "Vitest
+failed to find the runner" before any test runs. PocketBase must be
 downloaded separately and extracted into `pb/` (`pb/pocketbase.exe` on Windows).
 
 Verification is `npm test`, `npm run lint`, `npm run build`, and, for anything
@@ -62,6 +66,8 @@ production build always talks to its own origin.
   beside it holds the clinical reasoning.
 - [specs/checklists/README.md](specs/checklists/README.md): checklist templates,
   assembly, reconciliation, the rebuild rules and every decision behind them.
+- [specs/encounters/README.md](specs/encounters/README.md): the encounter tree,
+  its type registry and rules, entered-in-error, and the booking table renames.
 - [README.md](README.md): catalogue release workflow, the time zone rule, deployment.
 
 Each spec ends with an invariants section and a file index. When behaviour
@@ -77,7 +83,16 @@ bookedProcedures → procedureDay (otDay), operatingRoom, patient
    ├ procedureChecklistItems
    ├ procedureComments
    └ procedurePacStatuses
+
+encounters (a patient's record as a tree, by parent) ─ patient, parent, provider
+   ├ admissionEncounters / outpatientEncounters / procedureEncounters (1:1 detail)
+   │     procedureEncounters.bookedProcedure → bookedProcedures (optional)
+   └ procedureEncounterCodes → procedureConcepts, spinalLevels
 ```
+
+A booking (`bookedProcedures`) is the plan; a `procedure` encounter is what was
+done. They are separate records, linked only by hand. Encounters are read by
+doctors and admins only, never receptionists.
 
 Catalogue tables: `procedureConcepts`, `procedureFacetValues`,
 `procedureConceptSynonyms`, `spinalLevels`, `catalogueRevisions`.
@@ -127,7 +142,8 @@ const { syncProcedureCodes } = require(`${__hooks}/procedure-codes.js`);
 | File | Role |
 |---|---|
 | `transactions.pb.js` | All custom write routes, each inside `runInTransaction`. |
-| `procedure-codes.js` | `syncProcedureCodes` (delete and recreate), `PROCEDURE_EXPAND`, report rendering. |
+| `procedure-codes.js` | `syncCodes` (delete and recreate, for booking and encounter codes) and its booking wrapper `syncProcedureCodes`, `PROCEDURE_EXPAND`, report rendering. |
+| `encounters.js` | The encounter type registry, `validateEncounter` (pure), and the encounter writes. See [specs/encounters/README.md](specs/encounters/README.md). |
 | `procedure-checklists.js` | `assembleChecklist` (pure), reconciliation, `syncProcedureChecklist`. |
 | `checklist-templates-io.js` | Template export and import. |
 | `checklist-validation.pb.js` | Refuses template item keys starting `custom-`. |
@@ -139,11 +155,12 @@ const { syncProcedureCodes } = require(`${__hooks}/procedure-codes.js`);
 Routes: `add-procedure-with-patient`, `bulk-update-procedures`, `add-pac-status`,
 `ot-days/bulk-create`, `update-patient`, `set-checklist-item`, `add-checklist-item`,
 `remove-checklist-item`, `rebuild-checklist`, `preview-checklist`,
-`export-checklist-templates`, `import-checklist-templates` (all under `/api/`).
+`export-checklist-templates`, `import-checklist-templates`, `encounters/create`,
+`encounters/update`, `encounters/mark-entered-in-error` (all under `/api/`).
 
 **Writes go through routes, not the collection API.** Direct create and update on
 `bookedProcedures`, update on `patients`, and all writes to `procedureChecklistItems`
-are closed by rule (`null`). A new write path means a route in `transactions.pb.js`
+and to every encounter collection are closed by rule (`null`). A new write path means a route in `transactions.pb.js`
 with a role check, plus a wrapper in `src/lib/api.js`. Inside a transaction use
 `txApp`, never `$app`.
 
@@ -172,7 +189,8 @@ and import the source through `@/`. No test files go in `src/`.
 
 Covered so far: `lib/procedure-catalogue.js`, `lib/procedure-codes.js`,
 `lib/checklists.js`, the date helpers in `utils/dates.jsx`, `utils/ot-days.jsx`
-and `lib/app-settings.js`, and `utils/text-parsers.jsx`.
+and `lib/app-settings.js`, `utils/text-parsers.jsx`, and `lib/encounter-types.js`
+(including that it matches the server's registry).
 
 Tests of "today" set the shared settings with `setAppSettings` and freeze the
 clock with `vi.useFakeTimers`; see `tests/client/utils/dates.test.js`.
@@ -181,7 +199,8 @@ clock with `vi.useFakeTimers`; see `tests/client/utils/dates.test.js`.
 
 The pure functions in `pb/pb_hooks/*.js`. Covered so far: `assembleChecklist`,
 `ageInMonths`, `datePart` and `customItemKey` in `procedure-checklists.js`, and
-import validation and writing in `checklist-templates-io.js`.
+import validation and writing in `checklist-templates-io.js`, `syncCodes` in
+`procedure-codes.js`, and every encounter rule in `encounters.js`.
 
 Hook modules are CommonJS scripts for PocketBase's runtime, while the repo is
 `"type": "module"`, so they cannot be imported directly. Tests load them with
@@ -290,6 +309,9 @@ receives events. Always unsubscribe in the effect cleanup.
 is repeated in `procedure-list-context.jsx`, `pages/patients.jsx`,
 `PROCEDURE_EXPAND` in the hook and `SEARCH_EXPAND` in `procedure-search.js`. Change them together.
 The checklist is fetched per expanded procedure and must stay out of these.
+The encounter expand is built from the type registry, by `encounterExpand()` in
+`pb/pb_hooks/encounters.js` and `ENCOUNTER_EXPAND` in `src/lib/encounter-types.js`;
+a test keeps the two equal.
 
 **Editing codes.** Never resolve stored codes against an unloaded catalogue and
 save; that deletes them. `procedure-item/editor.jsx` guards this.
