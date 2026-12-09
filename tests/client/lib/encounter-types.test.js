@@ -19,6 +19,7 @@ import {
     encounterLevelQuery,
     openOfTypeQuery,
     openStaysQuery,
+    patientRecordPath,
 } from "@/lib/encounter-types.js";
 
 import { loadHook } from "../../hooks/load-hook.js";
@@ -171,6 +172,22 @@ describe("live queries", () => {
         expect(encounterLevelQuery({})).toBeNull();
         expect(openStaysQuery(null)).toBeNull();
         expect(bookingOperationQuery(booking, null)).toBeNull();
+    });
+});
+
+describe("patientRecordPath", () => {
+    const patient = "abcdefghijklmn1";
+    const encounter = "abcdefghijklmn2";
+
+    it("opens the record, or the record at one encounter", () => {
+        expect(patientRecordPath(patient)).toBe(`/patients/${patient}`);
+        expect(patientRecordPath(patient, encounter)).toBe(
+            `/patients/${patient}?encounter=${encounter}`,
+        );
+    });
+
+    it("refuses anything that is not a record id", () => {
+        expect(() => patientRecordPath(patient, "../x")).toThrow();
     });
 });
 

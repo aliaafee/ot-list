@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { twMerge } from "tailwind-merge";
 import { ChevronRightIcon } from "lucide-react";
 
@@ -33,12 +33,30 @@ import { formatDateTime, formatTimestampDate } from "@/utils/dates";
  *
  * @param {string} patientId
  * @param {boolean} showInError - include entries marked entered in error
+ * @param {string[]} focusPath - ids from the top level down to an encounter
+ *   to open the tree to, scroll into view and highlight
  */
-export default function EncounterTree({ patientId, showInError = false }) {
-    return <EncounterLevel patientId={patientId} showInError={showInError} />;
+export default function EncounterTree({
+    patientId,
+    showInError = false,
+    focusPath = null,
+}) {
+    return (
+        <EncounterLevel
+            patientId={patientId}
+            showInError={showInError}
+            focusPath={focusPath}
+        />
+    );
 }
 
-function EncounterLevel({ patientId, parentId, showInError, depth = 0 }) {
+function EncounterLevel({
+    patientId,
+    parentId,
+    showInError,
+    focusPath,
+    depth = 0,
+}) {
     const { items, loading, error } = useEncounterLevel({
         patientId,
         parentId,
@@ -64,6 +82,7 @@ function EncounterLevel({ patientId, parentId, showInError, depth = 0 }) {
                     key={encounter.id}
                     encounter={encounter}
                     showInError={showInError}
+                    focusPath={focusPath}
                     depth={depth}
                 />
             ))}
@@ -88,9 +107,27 @@ function headline(encounter) {
     return def?.label ?? encounter.type;
 }
 
-function EncounterNode({ encounter, showInError, depth }) {
+function EncounterNode({ encounter, showInError, focusPath, depth }) {
     const { canEdit, isAdmin } = useAuth();
-    const [open, setOpen] = useState(false);
+    const onPath = focusPath?.[depth] === encounter.id;
+    const isTarget = onPath && depth === focusPath.length - 1;
+    const [open, setOpen] = useState(onPath);
+    const rowRef = useRef(null);
+
+    // The path can arrive after the node has mounted: open it when it does.
+    const [wasOnPath, setWasOnPath] = useState(onPath);
+    if (onPath !== wasOnPath) {
+        setWasOnPath(onPath);
+        if (onPath) setOpen(true);
+    }
+    useEffect(() => {
+        if (isTarget) {
+            rowRef.current?.scrollIntoView({
+                behavior: "smooth",
+                block: "center",
+            });
+        }
+    }, [isTarget]);
     const [modal, setModal] = useState(null);
     const [error, setError] = useState("");
 
@@ -114,7 +151,9 @@ function EncounterNode({ encounter, showInError, depth }) {
             className={twMerge(
                 "rounded-lg bg-gray-100",
                 inError && "opacity-60 border border-red-300",
+                isTarget && "ring-2 ring-blue-400",
             )}
+            ref={rowRef}
         >
             <div
                 className="flex items-center gap-2 p-2 cursor-pointer hover:bg-gray-200 rounded-lg"
@@ -225,6 +264,7 @@ function EncounterNode({ encounter, showInError, depth }) {
                         <EncounterLevel
                             parentId={encounter.id}
                             showInError={showInError}
+                            focusPath={focusPath}
                             depth={depth + 1}
                         />
                     )}

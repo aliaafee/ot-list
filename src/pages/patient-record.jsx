@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { ChevronLeft } from "lucide-react";
 
 import BodyLayout from "@/components/body-layout";
@@ -8,6 +8,7 @@ import ErrorBanner from "@/components/error-banner";
 import LabelValue from "@/components/label-value";
 import { ToolBar, ToolBarButtonLabel, ToolBarLink } from "@/components/toolbar";
 import EncounterTree from "@/components/encounters/encounter-tree";
+import { useEncounterPath } from "@/components/encounters/use-encounters";
 import EncounterFormModal from "@/modals/encounter-form-modal";
 import { useAuth } from "@/contexts/auth-context";
 import { api } from "@/lib/api";
@@ -36,6 +37,8 @@ const Tools = () => (
  */
 export default function PatientRecord() {
     const { patientId } = useParams();
+    const [searchParams] = useSearchParams();
+    const focusPath = useEncounterPath(searchParams.get("encounter"));
     const { user, canEdit } = useAuth();
     const [patient, setPatient] = useState(null);
     const [error, setError] = useState(null);
@@ -111,7 +114,11 @@ export default function PatientRecord() {
                 </label>
             </div>
 
-            <EncounterTree patientId={patientId} showInError={showInError} />
+            <EncounterTree
+                patientId={patientId}
+                showInError={showInError}
+                focusPath={focusPath}
+            />
 
             {adding && (
                 <EncounterFormModal

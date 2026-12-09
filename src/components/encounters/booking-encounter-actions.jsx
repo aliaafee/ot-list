@@ -3,6 +3,7 @@ import {
     ArrowRightLeftIcon,
     BedIcon,
     ClipboardListIcon,
+    FileTextIcon,
     LogOutIcon,
     ScissorsIcon,
 } from "lucide-react";
@@ -26,6 +27,7 @@ import {
     bedLabel,
     canReadEncounters,
     encounterDetailOf,
+    patientRecordPath,
     procedureFromBooking,
 } from "@/lib/encounter-types";
 import { procedureCodeRecordsOf } from "@/lib/procedure-codes";
@@ -36,7 +38,7 @@ import { formatDateTime } from "@/utils/dates";
  * happened to the case (specs/encounters/README.md, "Screens"):
  *
  *   Admit / Admitted · bed, with Move bed and Discharge
- *   Record operation / Operation recorded
+ *   Record operation / Operation recorded, with View operation
  *   a link to the patient's record
  *
  * Nothing is recorded until staff save a form: completing a booking creates
@@ -139,10 +141,22 @@ function Actions({ procedure, canEdit }) {
                         </ToolBarButton>
                     )
                 )}
+                {operationEncounter && (
+                    <ToolBarLink
+                        title="Open the operation in the patient's record"
+                        to={patientRecordPath(
+                            procedure.patient,
+                            operationEncounter.id,
+                        )}
+                    >
+                        <FileTextIcon width={16} height={16} />
+                        <ToolBarButtonLabel>View operation</ToolBarButtonLabel>
+                    </ToolBarLink>
+                )}
 
                 <ToolBarLink
                     title="Open the patient's record"
-                    to={`/patients/${procedure.patient}`}
+                    to={patientRecordPath(procedure.patient)}
                     buttonClassName="ml-auto"
                 >
                     <ClipboardListIcon width={16} height={16} />

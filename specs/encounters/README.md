@@ -834,7 +834,9 @@ on Inpatients. They read through `src/lib/encounter-types.js` and write through 
   "Admit" and "New day case" at the top; on each node Edit, Discharge or
   Close visit, Move bed (admissions), "Add <child type>" and Mark entered in
   error (admins also Unmark). Entries in error are hidden unless
-  "Show entries in error" is on.
+  "Show entries in error" is on. `?encounter=<id>` (`patientRecordPath`)
+  opens the tree down to that encounter, by its chain of parents
+  (`useEncounterPath`), and scrolls it into view, highlighted.
 - **On the OT list**, in an expanded booking (`booking-encounter-actions.jsx`):
   "Admit", which opens the admission form with now as the start and the
   booking's bed offered (`admissionFromBooking`); once admitted, the admission
@@ -842,7 +844,9 @@ on Inpatients. They read through `src/lib/encounter-types.js` and write through 
   the procedure form filled from the booking (`procedureFromBooking`: codes,
   anaesthesia, diagnosis) and calls `record-operation`; the form says whether
   it will go under the admission or create a day case. Once recorded,
-  "Operation recorded". And a link to the patient record.
+  "Operation recorded" and "View operation", which opens the patient record
+  at that procedure. And a link to the patient record. The buttons form a
+  toolbar like the booking row's own.
 - **Inpatients**, `/inpatients`, in the title bar for everyone. For doctors
   and admins: open live admissions, by bed, with days since admission,
   consultant, diagnosis, Move bed and Discharge; then open day cases with

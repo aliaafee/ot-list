@@ -191,6 +191,15 @@ export function bookingOperationQuery(bookingId, patientId) {
     };
 }
 
+/**
+ * The patient record page, opened at one encounter if given: the tree opens
+ * down to it and scrolls it into view.
+ */
+export function patientRecordPath(patientId, encounterId) {
+    const path = `/patients/${recordId(patientId)}`;
+    return encounterId ? `${path}?encounter=${recordId(encounterId)}` : path;
+}
+
 /** A PocketBase record id, checked before it is put into a filter. */
 function recordId(id) {
     if (!/^[a-z0-9]{15}$/.test(String(id))) {

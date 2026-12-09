@@ -189,3 +189,39 @@ export function useCurrentBeds(enabled) {
 
     return { items: enabled ? items : [], loading, error };
 }
+
+/** More than any real tree is deep; stops a broken chain from looping. */
+const MAX_DEPTH = 20;
+
+/**
+ * The ids from the top of the tree down to an encounter, so the tree can open
+ * each level on the way to it. Null until loaded, or if it cannot be read.
+ */
+export function useEncounterPath(encounterId) {
+    // Kept with the id it was loaded for, so a new id reads null at once.
+    const [loaded, setLoaded] = useState({ id: null, path: null });
+    useEffect(() => {
+        if (!encounterId) return undefined;
+        let cancelled = false;
+        (async () => {
+            try {
+                const ids = [];
+                let id = encounterId;
+                while (id && ids.length < MAX_DEPTH) {
+                    const record = await pb
+                        .collection("encounters")
+                        .getOne(id, { fields: "id,parent", requestKey: null });
+                    ids.unshift(record.id);
+                    id = record.parent;
+                }
+                if (!cancelled) setLoaded({ id: encounterId, path: ids });
+            } catch (err) {
+                console.error("Error loading the encounter's place:", err);
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [encounterId]);
+    return encounterId && loaded.id === encounterId ? loaded.path : null;
+}
