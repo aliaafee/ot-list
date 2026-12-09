@@ -36,7 +36,7 @@ const FACETS = [
 ];
 const facetParam = (key) => `f_${key}`;
 
-// Current PAC status lives directly on `procedures.pacStatus` (kept in step with
+// Current PAC status lives directly on `bookedProcedures.pacStatus` (kept in step with
 // the procedurePacStatuses timeline by the add-pac-status hook), so it filters
 // as a plain field. "none" matches procedures with no PAC status recorded yet.
 const PAC_STATUS_OPTIONS = [

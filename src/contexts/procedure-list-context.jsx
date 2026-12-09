@@ -18,7 +18,7 @@ const ProcedureListContext = createContext(null);
 
 const proceduresCollectionOptions = {
     sort: "+order",
-    expand: "patient,addedBy,procedureDay.otList,procedureDay, updater, creator,procedureCodes_via_procedure.concept,procedureCodes_via_procedure.spinalLevels",
+    expand: "patient,addedBy,procedureDay.otList,procedureDay, updater, creator,bookedProcedureCodes_via_procedure.concept,bookedProcedureCodes_via_procedure.spinalLevels",
 };
 
 const otDayCollectionOptions = {
@@ -49,7 +49,7 @@ export function ProcedureListProvider({ children }) {
     };
 
     const getProcedures = async (procedureDayId, operatingRoomId) => {
-        return await pb.collection("procedures").getFullList({
+        return await pb.collection("bookedProcedures").getFullList({
             ...proceduresCollectionOptions,
             filter: pb.filter(
                 "procedureDay = {:procedureDayId} && operatingRoom = {:operatingRoomId}",
@@ -85,7 +85,7 @@ export function ProcedureListProvider({ children }) {
             setOtDay(day);
             console.log("otDay", day);
 
-            const gotList = await pb.collection("procedures").getFullList({
+            const gotList = await pb.collection("bookedProcedures").getFullList({
                 ...proceduresCollectionOptions,
                 filter: pb.filter("procedureDay = {:procedureDayId}", {
                     procedureDayId: procedureDayId,
@@ -110,7 +110,7 @@ export function ProcedureListProvider({ children }) {
     const reloadProcedure = async (procedureId) => {
         try {
             const procedure = await pb
-                .collection("procedures")
+                .collection("bookedProcedures")
                 .getOne(procedureId, proceduresCollectionOptions);
             dispatchData({
                 type: "UPDATE_PROCEDURE",
@@ -126,7 +126,7 @@ export function ProcedureListProvider({ children }) {
         return () => {
             setSubscribed(false);
 
-            pb.collection("procedures").unsubscribe();
+            pb.collection("bookedProcedures").unsubscribe();
             pb.collection("otDays").unsubscribe(procedureDayId);
             pb.collection("patients").unsubscribe();
         };
@@ -139,7 +139,7 @@ export function ProcedureListProvider({ children }) {
 
         setSubscribed(true);
 
-        pb.collection("procedures").subscribe(
+        pb.collection("bookedProcedures").subscribe(
             "*",
             (e) => {
                 console.log(e.action);
@@ -196,7 +196,7 @@ export function ProcedureListProvider({ children }) {
                     });
                 }
             },
-            { expand: "procedures_via_patient" },
+            { expand: "bookedProcedures_via_patient" },
         );
 
         return createUnsubscribeProcedures(procedureDayId);

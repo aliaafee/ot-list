@@ -48,7 +48,7 @@ describe("buildProcedureConditions", () => {
 
     it("leaves out removed procedures unless asked for them", () => {
         expect(buildProcedureConditions({}, TODAY)).toEqual([
-            { sql: "[[procedures.removed]] = FALSE", params: {} },
+            { sql: "[[bookedProcedures.removed]] = FALSE", params: {} },
         ]);
         expect(
             buildProcedureConditions({ showRemoved: "true" }, TODAY),
@@ -66,8 +66,8 @@ describe("buildProcedureConditions", () => {
         const { sql } = only({ search: "smith" });
 
         for (const column of [
-            "procedures.diagnosis",
-            "procedures.procedure",
+            "bookedProcedures.diagnosis",
+            "bookedProcedures.procedure",
             "patients.nid",
             "patients.hospitalId",
             "patients.name",
@@ -143,18 +143,18 @@ describe("buildProcedureConditions", () => {
 
     it('reads PAC status "none" as no status recorded', () => {
         expect(only({ pac: "none" })).toEqual({
-            sql: "([[procedures.pacStatus]] = '' OR [[procedures.pacStatus]] IS NULL)",
+            sql: "([[bookedProcedures.pacStatus]] = '' OR [[bookedProcedures.pacStatus]] IS NULL)",
             params: {},
         });
         expect(only({ pac: "cleared" })).toEqual({
-            sql: "[[procedures.pacStatus]] = {:pac}",
+            sql: "[[bookedProcedures.pacStatus]] = {:pac}",
             params: { pac: "cleared" },
         });
     });
 
     it("filters by the surgeon who added the procedure", () => {
         expect(only({ addedBy: "surgeon00000001" })).toEqual({
-            sql: "[[procedures.addedBy]] = {:addedBy}",
+            sql: "[[bookedProcedures.addedBy]] = {:addedBy}",
             params: { addedBy: "surgeon00000001" },
         });
     });

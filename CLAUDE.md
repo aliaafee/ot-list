@@ -72,8 +72,8 @@ changes, update the spec in the same change.
 ```
 departments ─ otLists ─ otDays (one list on one date)
                  └ operatingRooms
-procedures → procedureDay (otDay), operatingRoom, patient
-   ├ procedureCodes → procedureConcepts, spinalLevels
+bookedProcedures → procedureDay (otDay), operatingRoom, patient
+   ├ bookedProcedureCodes → procedureConcepts, spinalLevels
    ├ procedureChecklistItems
    ├ procedureComments
    └ procedurePacStatuses
@@ -142,7 +142,7 @@ Routes: `add-procedure-with-patient`, `bulk-update-procedures`, `add-pac-status`
 `export-checklist-templates`, `import-checklist-templates` (all under `/api/`).
 
 **Writes go through routes, not the collection API.** Direct create and update on
-`procedures`, update on `patients`, and all writes to `procedureChecklistItems`
+`bookedProcedures`, update on `patients`, and all writes to `procedureChecklistItems`
 are closed by rule (`null`). A new write path means a route in `transactions.pb.js`
 with a role check, plus a wrapper in `src/lib/api.js`. Inside a transaction use
 `txApp`, never `$app`.
@@ -260,7 +260,7 @@ reused. Nothing is deleted from a release; retire with `active: false`.
 `ordinal`, never by code string.
 
 **Snapshots.** `displayTerm`, `spinalLevelsSnapshot` and `catalogueRelease` on
-`procedureCodes`, and `label`, `hint` and `required` on `procedureChecklistItems`,
+`bookedProcedureCodes`, and `label`, `hint` and `required` on `procedureChecklistItems`,
 record what was true when written. Do not "fix" them to follow the live catalogue
 or template.
 
@@ -286,7 +286,7 @@ Without it, two instances share a subscription key and the newly mounted one nev
 receives events. Always unsubscribe in the effect cleanup.
 
 **Expand strings.** The procedure expand
-(`…procedureCodes_via_procedure.concept,procedureCodes_via_procedure.spinalLevels`)
+(`…bookedProcedureCodes_via_procedure.concept,bookedProcedureCodes_via_procedure.spinalLevels`)
 is repeated in `procedure-list-context.jsx`, `pages/patients.jsx`,
 `PROCEDURE_EXPAND` in the hook and `SEARCH_EXPAND` in `procedure-search.js`. Change them together.
 The checklist is fetched per expanded procedure and must stay out of these.

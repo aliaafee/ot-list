@@ -17,7 +17,7 @@ onRecordCreateRequest((e) => {
     );
 
     e.next();
-}, "procedures");
+}, "bookedProcedures");
 
 onRecordUpdateRequest((e) => {
     const authRecord = e.auth;
@@ -31,7 +31,7 @@ onRecordUpdateRequest((e) => {
     console.log(`[procedures] Auto-set updater to: ${authRecord.id}`);
 
     e.next();
-}, "procedures");
+}, "bookedProcedures");
 
 onRecordCreateRequest((e) => {
     const authRecord = e.auth;

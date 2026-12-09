@@ -36,7 +36,7 @@ Created by the migrations in [`pb/pb_migrations/`](../../pb/pb_migrations/):
 | `procedureConcepts` | `pbc_1509233874` | same file | The catalogue itself. Facets are **relations** into `procedureFacetValues`. |
 | `procedureConceptSynonyms` | `pbc_3001000003` | same file | Per-concept search synonyms (department jargon, abbreviations, level shorthands). Cascade-deleted with the concept. |
 | `spinalLevels` | `pbc_2604117395` | [`1787734431_created_spinalLevels.js`](../../pb/pb_migrations/1787734431_created_spinalLevels.js) | The spinal-level vocabulary — 27 vertebrae + 25 interspaces, `ordinal`-ordered. |
-| `procedureCodes` | `pbc_3317842065` | [`1787734432_created_procedureCodes.js`](../../pb/pb_migrations/1787734432_created_procedureCodes.js) | The encounter-level join: one row per coded procedure on a `procedures` record, carrying the post-coordination fields. |
+| `bookedProcedureCodes` | `pbc_3317842065` | [`1787734432_created_procedureCodes.js`](../../pb/pb_migrations/1787734432_created_procedureCodes.js), renamed from `procedureCodes` by [`1790700000_renamed_procedures_to_bookedProcedures.js`](../../pb/pb_migrations/1790700000_renamed_procedures_to_bookedProcedures.js) | The booking-level join: one row per coded procedure on a `bookedProcedures` record, carrying the post-coordination fields. |
 | `catalogueRevisions` | `pbc_4100000001` | [`1788307202_created_catalogueRevisions.js`](../../pb/pb_migrations/1788307202_created_catalogueRevisions.js) | Append-only row-level history of the four catalogue tables (§2.1). One row per (record, release-that-changed-it). |
 
 The four catalogue tables (`procedureFacetValues`, `procedureConcepts`,
@@ -54,7 +54,7 @@ The four catalogue tables (`procedureFacetValues`, `procedureConcepts`,
 business id, not record id); `effectiveFrom`, `effectiveTo` (empty = current row),
 `catalogueRelease`.
 
-### `procedureCodes` fields
+### `bookedProcedureCodes` fields
 
 `procedure` (relation, cascade-delete), `concept` (relation), `freeText`,
 `position` (int, ordering within a procedure),
@@ -80,7 +80,7 @@ scalar fields, facets as `facetValueId`s, and whole synonym list).
 - `procedureFacetValues`, `procedureConcepts`, `procedureConceptSynonyms`,
   `spinalLevels`, `catalogueRevisions`: **read** for any signed-in user; **no**
   create/update/delete rules — the seed migrations are the only writer.
-- `procedureCodes`: read for any signed-in user; create/update require role
+- `bookedProcedureCodes`: read for any signed-in user; create/update require role
   `doctor` or `admin`; delete requires `admin`. In practice all writes go
   through the transaction hooks (§5), not direct collection calls.
 
@@ -105,7 +105,7 @@ per `businessId`, the `catalogueRevisions` row whose
 `[effectiveFrom, effectiveTo)` contains D — its `snapshot` is the full record.
 
 **Point-in-time procedure rendering** is handled without querying history at
-all: every `procedureCodes` row snapshots `displayTerm` (the concept's preferred
+all: every `bookedProcedureCodes` row snapshots `displayTerm` (the concept's preferred
 term at coding time, or the free text for an uncoded row),
 `spinalLevelsSnapshot` (the rendered level list), and `catalogueRelease`. So an
 operative note's text is stable across later catalogue revisions. The structured
@@ -186,6 +186,7 @@ Then: `npm run build`, and restart PocketBase to apply the migration.
 | `1788307204_backfill_spinalLevelsSnapshot.js` | Backfills `spinalLevelsSnapshot` on existing `procedureCodes` rows from their `spinalLevels` relation, ordinal-ordered. |
 | `1788307205_backfill_catalogueRevisions_v2026_1.js` | Writes the initial `add` revision for every v2026.1 catalogue record. Idempotent. |
 | `1789702231_seeded_procedureCodes_v2026_2.js` | Generated seed for v2026.2 — adds the three percutaneous pedicle screw fixation codes (do not hand-edit). |
+| `1790700000_renamed_procedures_to_bookedProcedures.js` | Renames `procedures` to `bookedProcedures` and `procedureCodes` to `bookedProcedureCodes`. Ids, fields and the `procedure` relation are unchanged. The rows above name the tables as they were then. |
 
 ---
 
@@ -327,7 +328,7 @@ the procedure fields and written after the procedure has an id).
 
 `syncProcedureCodes`:
 
-1. Deletes every existing `procedureCodes` row for the procedure and recreates
+1. Deletes every existing `bookedProcedureCodes` row for the procedure and recreates
    from the payload (wholesale replace — `position` shifts on any add/remove, so
    a diff would be mostly rewrites).
 2. Resolves `code.conceptId` → concept record; an unknown id is a
@@ -355,12 +356,12 @@ Procedures are loaded with the codes expanded. Expand strings to keep in sync
 if the shape changes:
 
 - `contexts/procedure-list-context.jsx`:
-  `…,procedureCodes_via_procedure.concept,procedureCodes_via_procedure.spinalLevels`
+  `…,bookedProcedureCodes_via_procedure.concept,bookedProcedureCodes_via_procedure.spinalLevels`
 - `pb/pb_hooks/procedure-codes.js` `PROCEDURE_EXPAND` (same two)
 - `pages/all-procedures.jsx`, `pages/patients.jsx` (same two)
 
 `procedureCodeRecordsOf(procedure)` reads
-`procedure.expand.procedureCodes_via_procedure`.
+`procedure.expand.bookedProcedureCodes_via_procedure`.
 
 ---
 
@@ -418,7 +419,7 @@ target of the `1788009377` backfill migration.
 - **Nothing is deleted from a release** — concepts, levels and facet values are
   retired with `active: false`. The publisher enforces this.
 - **`catalogueRelease`, `displayTerm` and `spinalLevelsSnapshot` on
-  `procedureCodes` are snapshots** — do not "fix" them to follow the live
+  `bookedProcedureCodes` are snapshots** — do not "fix" them to follow the live
   concept or level vocabulary.
 - **`catalogueRevisions` is append-only.** A migration only ever inserts rows or
   stamps `effectiveTo`; it never edits `snapshot`. The current-state tables are
@@ -451,7 +452,7 @@ target of the `1788009377` backfill migration.
 | [`src/lib/procedure-codes.js`](../../src/lib/procedure-codes.js) | Picker ⇄ payload ⇄ display translation |
 | [`src/components/procedure-code-selector.jsx`](../../src/components/procedure-code-selector.jsx) | The picker + `SpinalLevelPicker` |
 | [`src/components/form-field.jsx`](../../src/components/form-field.jsx) · [`form-list-field.jsx`](../../src/components/form-list-field.jsx) | `type="procedure-code"` integration |
-| [`src/forms/procedure-form.jsx`](../../src/forms/procedure-form.jsx) | Uses the field, validates `procedureCodes` |
+| [`src/forms/procedure-form.jsx`](../../src/forms/procedure-form.jsx) | Uses the field, validates `bookedProcedureCodes` |
 | [`pb/pb_hooks/procedure-codes.js`](../../pb/pb_hooks/procedure-codes.js) | `syncProcedureCodes`, report rendering, `PROCEDURE_EXPAND` |
 | [`pb/pb_hooks/transactions.pb.js`](../../pb/pb_hooks/transactions.pb.js) | Calls `syncProcedureCodes` on add / bulk update |
 | [`pb/pb_migrations/1787734430…`](../../pb/pb_migrations/) … `1788009377…` | Catalogue + `procedureCodes` schema, v2026.1 seed, free-text backfill |

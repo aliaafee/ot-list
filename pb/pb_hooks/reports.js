@@ -67,7 +67,7 @@ const sexShort = (sex) => {
 const findProceduresByOtDayAndRoom = (otDayId, roomId) => {
     let records = arrayOf(new Record());
 
-    $app.recordQuery("procedures")
+    $app.recordQuery("bookedProcedures")
         .andWhere(
             $dbx.hashExp({
                 procedureDay: otDayId,

@@ -298,7 +298,7 @@ describe("describeProcedureCode (§4.4)", () => {
 describe("the codes of a procedure (§6)", () => {
     const procedure = {
         expand: {
-            procedureCodes_via_procedure: [
+            bookedProcedureCodes_via_procedure: [
                 { position: 1, displayTerm: "Second", priority: "urgent" },
                 { position: 0, displayTerm: "First", laterality: "right", priority: "urgent" },
             ],

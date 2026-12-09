@@ -18,8 +18,8 @@ const PROCEDURE_EXPAND = [
     "procedureDay",
     "creator",
     "updater",
-    "procedureCodes_via_procedure.concept",
-    "procedureCodes_via_procedure.spinalLevels",
+    "bookedProcedureCodes_via_procedure.concept",
+    "bookedProcedureCodes_via_procedure.spinalLevels",
 ];
 
 /**
@@ -43,7 +43,7 @@ function syncProcedureCodes(txApp, procedureRecord, codes) {
     }
 
     const existing = txApp.findRecordsByFilter(
-        "procedureCodes",
+        "bookedProcedureCodes",
         "procedure = {:procedure}",
         "",
         0,
@@ -52,7 +52,7 @@ function syncProcedureCodes(txApp, procedureRecord, codes) {
     );
     existing.forEach((record) => txApp.delete(record));
 
-    const collection = txApp.findCollectionByNameOrId("procedureCodes");
+    const collection = txApp.findCollectionByNameOrId("bookedProcedureCodes");
 
     codes.forEach((code, index) => {
         let concept;
@@ -143,7 +143,7 @@ function describeProcedureCodes(app, procedureRecord) {
     };
 
     const codes = app.findRecordsByFilter(
-        "procedureCodes",
+        "bookedProcedureCodes",
         "procedure = {:procedure}",
         "position",
         0,

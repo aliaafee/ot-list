@@ -81,7 +81,7 @@ routerAdd(
 
                 // Create procedure
                 const procedureCollection =
-                    txApp.findCollectionByNameOrId("procedures");
+                    txApp.findCollectionByNameOrId("bookedProcedures");
                 const procedureRecord = new Record(procedureCollection);
 
                 // The coded procedures are child records, not a field on the
@@ -120,7 +120,7 @@ routerAdd(
 
             // Fetch expanded procedure for response
             const expandedProcedure = $app.findRecordById(
-                "procedures",
+                "bookedProcedures",
                 createdProcedure.id,
             );
             $app.expandRecord(expandedProcedure, PROCEDURE_EXPAND, null);
@@ -200,7 +200,7 @@ routerAdd(
                     }
 
                     const { id, ...changes } = procedureUpdate;
-                    const record = txApp.findRecordById("procedures", id);
+                    const record = txApp.findRecordById("bookedProcedures", id);
 
                     for (const key in changes) {
                         if (key === "procedureCodes") continue;
@@ -247,7 +247,7 @@ routerAdd(
             // optimistic copy with what was actually stored. The codes are
             // child records, so an optimistic merge cannot know them.
             const records = updated.map((id) => {
-                const record = $app.findRecordById("procedures", id);
+                const record = $app.findRecordById("bookedProcedures", id);
                 $app.expandRecord(record, PROCEDURE_EXPAND, null);
                 return record;
             });
@@ -316,7 +316,7 @@ routerAdd(
                 );
 
                 const procedure = txApp.findRecordById(
-                    "procedures",
+                    "bookedProcedures",
                     data.procedureId,
                 );
                 procedure.set("pacStatus", data.pacStatus);
@@ -651,7 +651,7 @@ routerAdd(
                 // Fails if the procedure does not exist, rather than orphaning
                 // the item.
                 const procedure = txApp.findRecordById(
-                    "procedures",
+                    "bookedProcedures",
                     data.procedureId,
                 );
 
@@ -847,7 +847,7 @@ routerAdd(
                 // Past procedures keep the checklist they had on the day.
                 const procedures = txApp
                     .findRecordsByFilter(
-                        "procedures",
+                        "bookedProcedures",
                         "patient = {:patient} && removed = false",
                         "",
                         0,
@@ -910,7 +910,7 @@ routerAdd(
 
         let procedure;
         try {
-            procedure = $app.findRecordById("procedures", data.procedureId);
+            procedure = $app.findRecordById("bookedProcedures", data.procedureId);
         } catch (err) {
             throw new NotFoundError("Procedure not found");
         }
@@ -937,7 +937,7 @@ routerAdd(
                 // is not an edit of the procedure.
                 counts = syncProcedureChecklist(
                     txApp,
-                    txApp.findRecordById("procedures", procedure.id),
+                    txApp.findRecordById("bookedProcedures", procedure.id),
                 );
             });
 

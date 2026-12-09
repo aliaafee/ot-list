@@ -92,7 +92,7 @@ server.tool(
   async ({ otDayId }) => {
     await ensureAuth();
 
-    const records = await pb.collection("procedures").getFullList({
+    const records = await pb.collection("bookedProcedures").getFullList({
       filter: `procedureDay = "${otDayId}"`,
       expand: "patient,addedBy,procedureDay.otList",
       sort: "+order",

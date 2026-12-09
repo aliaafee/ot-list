@@ -68,8 +68,8 @@ follow the file shape of
 | `sexes` | select, multi, values `male` \| `female` | Patient criterion (§3.1). Empty = any sex. Same vocabulary as `patients.sex`. |
 | `ageMinMonths` | number, integer, ≥ 0 | Patient criterion (§3.1). Inclusive lower bound. `0` = no lower bound. |
 | `ageMaxMonths` | number, integer, ≥ 0 | Patient criterion (§3.1). **Exclusive** upper bound. `0` = no upper bound. |
-| `priorities` | select, multi, values `elective` \| `urgent` \| `emergency` | Priority criterion (§3.2). Empty = any priority, including none recorded. Same vocabulary as `procedureCodes.priority`. |
-| `creator` / `updater` | relation → users | Matches the pattern on `procedures`. |
+| `priorities` | select, multi, values `elective` \| `urgent` \| `emergency` | Priority criterion (§3.2). Empty = any priority, including none recorded. Same vocabulary as `bookedProcedureCodes.priority`. |
+| `creator` / `updater` | relation → users | Matches the pattern on `bookedProcedures`. |
 
 The target fields are **multi-valued on purpose**. The site vocabulary is flat —
 42 terms, no parent/child (§10) — so "all spine" cannot be expressed as one
@@ -131,7 +131,7 @@ same as any other select in this schema.
 
 | Field | Type | Notes |
 |---|---|---|
-| `procedure` | relation → `procedures`, cascade-delete, required | |
+| `procedure` | relation → `bookedProcedures`, cascade-delete, required | |
 | `itemKey` | text, required | Copied from the template item. Unique per procedure. |
 | `label` | text, required | **Snapshot** of the template label at generation time (§10). |
 | `hint` | text | Snapshot. |
@@ -197,7 +197,7 @@ A template matches a **concept** when:
 A template matches a **procedure** when **all** of these hold:
 
 1. its scope matches the concept on at least one of the procedure's
-   `procedureCodes` rows (or its scope is `all`),
+   `bookedProcedureCodes` rows (or its scope is `all`),
 2. its priority criterion (§3.2) passes on **one of those same rows**, and
 3. its patient criteria (§3.1) pass for the procedure's patient.
 
@@ -245,7 +245,7 @@ put that patient in both; exclusive-both-ends in neither.
 
 - It is the age that is clinically relevant — the checklist is for the day of
   surgery.
-- `procedureDay` is required on `procedures`, so the date always exists.
+- `procedureDay` is required on `bookedProcedures`, so the date always exists.
 - It makes the result a function of stored data only. A procedure booked at
   15 y 11 m for a date after the 16th birthday gets the adult checklist at
   booking, and nothing has to wake up on the birthday to fix it. Computing
@@ -292,7 +292,7 @@ child with no date of birth recorded would silently lose "parental consent",
 and nothing in the list itself says anything is missing. So:
 
 - **The procedure records which missing fields cost it templates.**
-  `procedures.checklistMissingFacts` (§6) is `[]`, `["age"]`, `["sex"]` or both
+  `bookedProcedures.checklistMissingFacts` (§6) is `[]`, `["age"]`, `["sex"]` or both
   — a field is listed only when it is unknown **and** at least one active
   template matched on scope but was omitted for lack of it. A missing date of
   birth with no age-restricted templates in play lists nothing, so the notice
@@ -344,7 +344,7 @@ Priority is a **post-coordination qualifier**
 ([coding spec §5](../procedure_codes/neurosurgery-coding-system-spec.md#5-encounter-level-post-coordination)):
 it is not part of a concept's identity and never appears in the catalogue —
 there is no "emergency decompressive craniectomy" concept. It is recorded per
-operation, on the `procedureCodes` row that binds a concept to this procedure,
+operation, on the `bookedProcedureCodes` row that binds a concept to this procedure,
 as the optional select `priority` with exactly these three values. The
 template field draws on that vocabulary; keep the list in one place
 (`PRIORITY_OPTIONS` in
@@ -384,7 +384,7 @@ key the ordinary tie-break (§4) decides. This is left to `position` on purpose
 
 #### No priority recorded
 
-`procedureCodes.priority` is optional, so a code may carry none.
+`bookedProcedureCodes.priority` is optional, so a code may carry none.
 
 **Rule: a code with no priority fails every `priorities` criterion** — the
 same rule as unknown age or sex (§3.1), for the same reason: the checklist
@@ -392,7 +392,7 @@ only ever holds items known to apply. A template with `priorities` empty is
 unaffected.
 
 The omission is announced the same way. `"priority"` joins `"age"` and `"sex"`
-in `procedures.checklistMissingFacts` (§6) when a code with no priority cost
+in `bookedProcedures.checklistMissingFacts` (§6) when a code with no priority cost
 the procedure at least one active template: the template's scope matched that
 code, its `priorities` is set, and no other code of the procedure satisfied
 it. A procedure with **no codes at all** counts the same way for a
@@ -416,7 +416,7 @@ emergency ones added.
 Given a procedure, its codes and its patient, build the item list:
 
 1. **Collect codes.** Distinct `(concept, priority)` pairs across the
-   procedure's `procedureCodes` rows, `priority` being `null` when none is
+   procedure's `bookedProcedureCodes` rows, `priority` being `null` when none is
    recorded. Two codes on the same concept at the same priority contribute
    once; the same concept at two priorities is two pairs, because a template
    may match one and not the other (§3.2).
@@ -522,7 +522,7 @@ for "has a value, and it is not an accepted one"; sex already uses it.)
 The result also carries `missingFacts`: the fields that appear with
 `reason: "unknown"` on at least one **active** excluded template — `"age"`,
 `"sex"` or `"priority"`. The write path copies it to
-`procedures.checklistMissingFacts` (§6); the preview shows it. Deriving it
+`bookedProcedures.checklistMissingFacts` (§6); the preview shows it. Deriving it
 inside assembly keeps "which missing fields mattered" in the one
 implementation rather than recomputed by each caller.
 
@@ -530,7 +530,7 @@ Assembly is a pure function of (codes, patient facts, templates). Keep it
 that way — it makes it testable without a procedure record, and it is what lets
 the preview route and the write paths share one implementation. The codes go
 in as plain `{ id, conceptId, subspecialty, site, priority }`, the priority
-copied straight off the `procedureCodes` row. The patient
+copied straight off the `bookedProcedureCodes` row. The patient
 facts go in as plain `{ ageMonths, sex }`, already computed; assembly never
 sees a date of birth or does date arithmetic. `ageInMonths` (§3.1) is its own
 pure function, called by the record I/O layer before assembly.
@@ -559,11 +559,11 @@ keys is present in `changes`:
 
 | Key | Why |
 |---|---|
-| `procedureCodes` | The existing guard: scope matching reads the codes. It is also the **only** way a code's priority changes (§3.2) — the qualifiers are part of each entry in this key — so priority matching needs no trigger of its own. |
+| `bookedProcedureCodes` | The existing guard: scope matching reads the codes. It is also the **only** way a code's priority changes (§3.2) — the qualifiers are part of each entry in this key — so priority matching needs no trigger of its own. |
 | `procedureDay` | Age is computed as of the procedure's day (§3.1); a move can cross a birthday boundary. Moving a procedure sends this key through this route today. |
 | `patient` | A different patient has a different age and sex. No client path reassigns a procedure's patient today, but the route accepts any key, so guard it rather than rely on that. |
 
-The call moves out of the `procedureCodes` block to after it, so codes are
+The call moves out of the `bookedProcedureCodes` block to after it, so codes are
 written before the checklist reads them. Reordering and marking removed send
 none of these keys and still skip the sync.
 
@@ -611,7 +611,7 @@ freeze them against a move across a birthday, which is the case §3.1 exists to
 handle.
 
 Until then the checklist **says so and offers a rebuild**: it compares the
-patient details it was built from (`procedures.checklistPatientBasis`, §6)
+patient details it was built from (`bookedProcedures.checklistPatientBasis`, §6)
 with the patient's current ones, and when they differ shows a notice with a
 Rebuild button (§8.1) calling the route below. A correction therefore never
 changes a checklist on its own, and on a today-or-future procedure never goes
@@ -744,7 +744,7 @@ sync — a delete that silently undoes itself is worse than a refusal.
 
 ## 6. Read path
 
-`procedureChecklistItems` is a back-relation on `procedures`, so it expands as
+`procedureChecklistItems` is a back-relation on `bookedProcedures`, so it expands as
 `procedureChecklistItems_via_procedure`.
 
 The procedure-codes spec §6 keeps a list of expand strings that must stay in
@@ -754,12 +754,12 @@ time; adding it would inflate every list query for something the list does not
 render. Fetch it in the checklist component instead, as
 [`procedure-item/comments.jsx`](../../src/components/procedure-item/comments.jsx) does.
 
-### `procedures.checklistOutstanding`
+### `bookedProcedures.checklistOutstanding`
 
 The collapsed list row still has to show whether anything is outstanding, and
 it renders once per procedure — exactly the join the rule above forbids. So the
 count is denormalised onto the procedure, the same trade already made for
-`pacStatus`, which is a copy on `procedures` rather than a join to the status
+`pacStatus`, which is a copy on `bookedProcedures` rather than a join to the status
 history.
 
 | | |
@@ -780,7 +780,7 @@ Two rules it follows:
 It is derived, not a source of truth: the items are. If the two ever disagree,
 `syncOutstandingCount` recomputes from the items.
 
-### `procedures.checklistMissingFacts`
+### `bookedProcedures.checklistMissingFacts`
 
 Items omitted because age or sex is unknown (§3.1), or because a code has no
 priority recorded (§3.2), leave no row behind, so nothing in
@@ -803,7 +803,7 @@ of birth matters depends on the procedure's codes: the same patient can have
 one procedure where an age-restricted template would have applied and another
 where none does.
 
-### `procedures.checklistPatientBasis`
+### `bookedProcedures.checklistPatientBasis`
 
 A correction to the patient does not rebuild (§5), so the checklist needs to
 know which patient details it was built from, to tell when they are out of
@@ -918,7 +918,7 @@ item ticked and marked inapplicable, deletes the untouched elective-only
 items, and adds the `[emergency]` template's items unticked. Changing it back
 restores the inapplicable row with its tick.
 
-Reconciliation ends by writing `procedures.checklistMissingFacts` (§6) from
+Reconciliation ends by writing `bookedProcedures.checklistMissingFacts` (§6) from
 assembly's `missingFacts`, alongside `syncOutstandingCount`.
 
 ---
@@ -1438,7 +1438,7 @@ rule, so there is exactly one place to change it.
 - **`label`, `hint` and `required` on `procedureChecklistItems` are snapshots.**
   Editing a template must not rewrite what past procedures were asked to do.
   This mirrors `displayTerm` / `catalogueRelease` / `spinalLevelsSnapshot` on
-  `procedureCodes` — and the same warning applies: do not "fix" them to follow
+  `bookedProcedureCodes` — and the same warning applies: do not "fix" them to follow
   the live template. `group` and `position` are **not** in this set: they are
   layout, recomputed together on every reconciliation (§7). Nor are
   `sourceScope` or `sourceCriteria`, which explain the current
@@ -1447,7 +1447,7 @@ rule, so there is exactly one place to change it.
   templates are collected (§4 step 2) and break ties within a scope (step 4);
   they never outrank scope. The same holds for `priorities`.
 - **Priority is tested on the code, with the scope.** It is a post-coordination
-  qualifier on a `procedureCodes` row (§3.2), not a property of the procedure
+  qualifier on a `bookedProcedureCodes` row (§3.2), not a property of the procedure
   or the patient: a template must find one row whose concept is in scope *and*
   whose priority is listed. Do not collapse a procedure's codes to a single
   "procedure priority" first — that would make "emergency spine" match an
@@ -1455,7 +1455,7 @@ rule, so there is exactly one place to change it.
 - **Empty `priorities` means all, and is the only way to say all.** Listing
   all three is refused (§8.2): it would fail on a code with no priority
   recorded.
-- **The priority vocabulary is `procedureCodes.priority`'s.** Elective, urgent,
+- **The priority vocabulary is `bookedProcedureCodes.priority`'s.** Elective, urgent,
   emergency, from the coding spec. Do not add a value to the template field
   that a code cannot carry, or retype the list in a second place.
 - **Age is as of the procedure's day, in whole months, from UTC dates.** Never
@@ -1506,7 +1506,7 @@ rule, so there is exactly one place to change it.
 - **Templates are authored data, not a published catalogue.** They get `active`
   and nothing else; they are deliberately *not* versioned the way the catalogue
   is (§11.1).
-- **`procedures.requirements` is not a checklist and does not overlap one.** It
+- **`bookedProcedures.requirements` is not a checklist and does not overlap one.** It
   is the list of equipment and setup to be laid out in the operating room for
   the case. Different audience (theatre staff preparing the room, not whoever
   clears the patient), different lifecycle (free text edited with the procedure,
@@ -1531,7 +1531,7 @@ All decided; none open. Kept with their reasons so they are not re-argued.
    may not apply, can put both "parental consent" and "patient consent" on the
    same patient, and trains staff to tick without reading. The known cost —
    an omitted item leaves no row — is carried by
-   `procedures.checklistMissingFacts` (§6) and the notice it drives (§8.1).
+   `bookedProcedures.checklistMissingFacts` (§6) and the notice it drives (§8.1).
 3. **A first-entered date of birth or sex resyncs past procedures — decided:
    no.** Only today's and future procedures are rebuilt (§5). A completed
    procedure's checklist records what was asked on the day, and a patient edit
@@ -1593,7 +1593,7 @@ do not start 5 before the assembly output is stable.
 
 8. Migration: `sexes`, `ageMinMonths`, `ageMaxMonths` on
    `checklistTemplates`; `sourceCriteria` on `procedureChecklistItems`;
-   `checklistMissingFacts` and `checklistPatientBasis` on `procedures`, the
+   `checklistMissingFacts` and `checklistPatientBasis` on `bookedProcedures`, the
    basis backfilled from each procedure's patient (§6). Blank criteria
    everywhere, so no existing checklist changes.
 9. `ageInMonths(dateOfBirth, onDate)` and the criteria check, as pure
@@ -1628,7 +1628,7 @@ automatic resync arrives.
 **Priority (§3.2)** — the third phase.
 
 15. Migration: `priorities` on `checklistTemplates`, a multi select over the
-    three values of `procedureCodes.priority`. Blank everywhere, so no
+    three values of `bookedProcedureCodes.priority`. Blank everywhere, so no
     existing checklist changes and nothing is backfilled. `sourceCriteria` and
     `checklistMissingFacts` are json and need no schema change.
 16. Assembly: take codes as `{ id, conceptId, subspecialty, site, priority }`
@@ -1643,7 +1643,7 @@ automatic resync arrives.
     pass unchanged with every code's priority `null` and no template setting
     `priorities`.
 17. Record I/O: `codesOfProcedure` (was `conceptsOfProcedure`) reads
-    `priority` off each `procedureCodes` row; `criteriaOf` includes `priorities`, so
+    `priority` off each `bookedProcedureCodes` row; `criteriaOf` includes `priorities`, so
     `sourceCriteria` carries it. No new trigger — check that changing only a
     code's priority through `bulk-update-procedures` rebuilds, and run the
     elective → emergency → elective case of §7.
@@ -1692,7 +1692,7 @@ they are cheap now and awkward later:
 
 | Path | Role |
 |---|---|
-| [`pb/pb_migrations/1790600000_created_procedure_checklists.js`](../../pb/pb_migrations/1790600000_created_procedure_checklists.js) | The three collections; the checklist fields on `procedures`, with the basis backfill (§12 step 8); closes direct writes to `procedures` and patient updates (§5). |
+| [`pb/pb_migrations/1790600000_created_procedure_checklists.js`](../../pb/pb_migrations/1790600000_created_procedure_checklists.js) | The three collections; the checklist fields on `bookedProcedures`, with the basis backfill (§12 step 8); closes direct writes to `bookedProcedures` and patient updates (§5). |
 | [`pb/pb_migrations/1790600003_added_priorities_to_checklistTemplates.js`](../../pb/pb_migrations/1790600003_added_priorities_to_checklistTemplates.js) | `priorities` on `checklistTemplates` (§12 step 15). |
 | [`pb/pb_hooks/checklist-validation.pb.js`](../../pb/pb_hooks/checklist-validation.pb.js) | Refuses template item keys starting `custom-`, which hand-added items use (§8.1). |
 | `pb/pb_hooks/procedure-checklists.js` | Assembly + reconciliation. |
@@ -1710,7 +1710,7 @@ they are cheap now and awkward later:
 | [`specs/procedure_codes/README.md`](../procedure_codes/README.md) | The catalogue this matches against. |
 | [`specs/procedure_codes/neurosurgery-coding-system-spec.md`](../procedure_codes/neurosurgery-coding-system-spec.md) | §5: post-coordination, where `priority` and its three values are defined (§3.2). |
 | [`src/lib/procedure-catalogue.js`](../../src/lib/procedure-catalogue.js) | `PRIORITY_OPTIONS` — the one list of priority values (§3.2, §8.2). |
-| [`pb/pb_hooks/procedure-codes.js`](../../pb/pb_hooks/procedure-codes.js) | Writes `priority` onto each `procedureCodes` row; what assembly reads (§3.2). |
+| [`pb/pb_hooks/procedure-codes.js`](../../pb/pb_hooks/procedure-codes.js) | Writes `priority` onto each `bookedProcedureCodes` row; what assembly reads (§3.2). |
 | [`src/modals/edit-patient-modal.jsx`](../../src/modals/edit-patient-modal.jsx) | Moves to `POST /api/update-patient` (§5). |
 | [`src/components/checklist-preview.jsx`](../../src/components/checklist-preview.jsx) | Preview pane; gains patient inputs (§8.3). |
 | [`pb/pb_hooks/checklist-templates-io.js`](../../pb/pb_hooks/checklist-templates-io.js) | Template export and import (§8.4). |

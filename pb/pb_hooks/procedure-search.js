@@ -21,8 +21,8 @@ const SEARCH_EXPAND = [
     "addedBy",
     "procedureDay.otList",
     "operatingRoom",
-    "procedureCodes_via_procedure.concept",
-    "procedureCodes_via_procedure.spinalLevels",
+    "bookedProcedureCodes_via_procedure.concept",
+    "bookedProcedureCodes_via_procedure.spinalLevels",
 ];
 
 const DEFAULT_PER_PAGE = 50;
@@ -97,8 +97,8 @@ const likePattern = (term) => `%${term.replace(/[\\%_]/g, "\\$&")}%`;
 // The procedures with at least one procedure code whose concept satisfies
 // `where`, optionally through one of the concept's facet relations.
 const withConcept = (where, facetField) =>
-    "[[procedures.id]] IN (SELECT [[procedureCodes.procedure]] FROM {{procedureCodes}}" +
-    " INNER JOIN {{procedureConcepts}} ON [[procedureConcepts.id]] = [[procedureCodes.concept]]" +
+    "[[bookedProcedures.id]] IN (SELECT [[bookedProcedureCodes.procedure]] FROM {{bookedProcedureCodes}}" +
+    " INNER JOIN {{procedureConcepts}} ON [[procedureConcepts.id]] = [[bookedProcedureCodes.concept]]" +
     (facetField
         ? ` INNER JOIN {{procedureFacetValues}} ON [[procedureFacetValues.id]] = [[procedureConcepts.${facetField}]]`
         : "") +
@@ -126,8 +126,8 @@ function buildProcedureConditions(query, today) {
     const search = String(query.search || "").trim();
     if (search) {
         add(
-            `([[procedures.diagnosis]] ${LIKE} OR [[procedures.procedure]] ${LIKE}` +
-                " OR [[procedures.patient]] IN (SELECT [[patients.id]] FROM {{patients}}" +
+            `([[bookedProcedures.diagnosis]] ${LIKE} OR [[bookedProcedures.procedure]] ${LIKE}` +
+                " OR [[bookedProcedures.patient]] IN (SELECT [[patients.id]] FROM {{patients}}" +
                 ` WHERE [[patients.nid]] ${LIKE} OR [[patients.hospitalId]] ${LIKE} OR [[patients.name]] ${LIKE}))`,
             { search: likePattern(search) },
         );
@@ -138,7 +138,7 @@ function buildProcedureConditions(query, today) {
         // calendar date ("2026-10-10 00:00:00.000Z") sorts at or after its
         // own date part.
         add(
-            "[[procedures.procedureDay]] IN (SELECT [[otDays.id]] FROM {{otDays}} WHERE [[otDays.date]] >= {:today})",
+            "[[bookedProcedures.procedureDay]] IN (SELECT [[otDays.id]] FROM {{otDays}} WHERE [[otDays.date]] >= {:today})",
             { today },
         );
     }
@@ -148,7 +148,7 @@ function buildProcedureConditions(query, today) {
     const from = calendarDate(query.from);
     if (from) {
         add(
-            "[[procedures.procedureDay]] IN (SELECT [[otDays.id]] FROM {{otDays}} WHERE [[otDays.date]] >= {:fromDate})",
+            "[[bookedProcedures.procedureDay]] IN (SELECT [[otDays.id]] FROM {{otDays}} WHERE [[otDays.date]] >= {:fromDate})",
             { fromDate: from },
         );
     }
@@ -158,13 +158,13 @@ function buildProcedureConditions(query, today) {
     const to = calendarDate(query.to);
     if (to) {
         add(
-            "[[procedures.procedureDay]] IN (SELECT [[otDays.id]] FROM {{otDays}} WHERE [[otDays.date]] <= {:toDate})",
+            "[[bookedProcedures.procedureDay]] IN (SELECT [[otDays.id]] FROM {{otDays}} WHERE [[otDays.date]] <= {:toDate})",
             { toDate: `${to} 23:59:59.999Z` },
         );
     }
 
     if (query.showRemoved !== "true") {
-        add("[[procedures.removed]] = FALSE");
+        add("[[bookedProcedures.removed]] = FALSE");
     }
 
     Object.keys(FACET_FIELDS).forEach((name) => {
@@ -189,14 +189,14 @@ function buildProcedureConditions(query, today) {
     // Current PAC status. "none" is procedures with none recorded yet.
     if (query.pac === "none") {
         add(
-            "([[procedures.pacStatus]] = '' OR [[procedures.pacStatus]] IS NULL)",
+            "([[bookedProcedures.pacStatus]] = '' OR [[bookedProcedures.pacStatus]] IS NULL)",
         );
     } else if (query.pac) {
-        add("[[procedures.pacStatus]] = {:pac}", { pac: query.pac });
+        add("[[bookedProcedures.pacStatus]] = {:pac}", { pac: query.pac });
     }
 
     if (query.addedBy) {
-        add("[[procedures.addedBy]] = {:addedBy}", { addedBy: query.addedBy });
+        add("[[bookedProcedures.addedBy]] = {:addedBy}", { addedBy: query.addedBy });
     }
 
     return conditions;
@@ -221,12 +221,12 @@ function findProcedures(app, expressions, limit = 0, offset = 0) {
     const records = arrayOf(new Record());
 
     const select = app
-        .recordQuery("procedures")
+        .recordQuery("bookedProcedures")
         .leftJoin(
             "otDays",
-            $dbx.exp("[[otDays.id]] = [[procedures.procedureDay]]"),
+            $dbx.exp("[[otDays.id]] = [[bookedProcedures.procedureDay]]"),
         )
-        .orderBy("otDays.date ASC", "procedures.id ASC");
+        .orderBy("otDays.date ASC", "bookedProcedures.id ASC");
 
     expressions.forEach((expression) => select.andWhere(expression));
     if (limit) select.limit(limit).offset(offset);
@@ -269,7 +269,7 @@ function searchProcedures(e, query) {
 
     const expressions = procedureExpressions(query, todayDate($app));
 
-    const totalItems = $app.countRecords("procedures", ...expressions);
+    const totalItems = $app.countRecords("bookedProcedures", ...expressions);
     const { offset, ...paging } = pageBounds(query, totalItems);
     const items = findProcedures($app, expressions, paging.perPage, offset);
 

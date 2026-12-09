@@ -10,7 +10,7 @@ const PROC_PAGE_SIZE = 25;
 // Everything ProcedureDetails needs to render a procedure read-only. Shared so
 // the initial load and any "load more" page stay in step.
 const PROCEDURE_EXPAND =
-    "procedureDay,procedureDay.otList,addedBy,operatingRoom,procedureCodes_via_procedure.concept,procedureCodes_via_procedure.spinalLevels";
+    "procedureDay,procedureDay.otList,addedBy,operatingRoom,bookedProcedureCodes_via_procedure.concept,bookedProcedureCodes_via_procedure.spinalLevels";
 
 /**
  * PatientProcedures - Read-only, paginated list of a patient's procedures
@@ -37,7 +37,7 @@ function PatientProcedures({ patientId }) {
 
         try {
             const result = await pb
-                .collection("procedures")
+                .collection("bookedProcedures")
                 .getList(pageNumber, PROC_PAGE_SIZE, {
                     filter: pb.filter("patient = {:patientId}", { patientId }),
                     sort: "-created",

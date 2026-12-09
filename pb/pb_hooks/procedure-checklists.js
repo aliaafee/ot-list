@@ -453,7 +453,7 @@ function loadTemplates(app) {
  */
 function codesOfProcedure(app, procedureRecord) {
     const codes = app.findRecordsByFilter(
-        "procedureCodes",
+        "bookedProcedureCodes",
         "procedure = {:procedure}",
         "position",
         0,
@@ -568,7 +568,7 @@ function readJson(record, field) {
  * `updater` left alone because a rebuild is not an edit of the procedure.
  */
 function syncPatientFields(txApp, procedureId, missingFacts, basis) {
-    const procedure = txApp.findRecordById("procedures", procedureId);
+    const procedure = txApp.findRecordById("bookedProcedures", procedureId);
 
     const missing = missingFacts.slice().sort();
     const storedMissing = (readJson(procedure, "checklistMissingFacts") || [])
@@ -646,7 +646,7 @@ function syncOutstandingCount(txApp, procedureId) {
         { procedure: procedureId },
     );
 
-    const procedure = txApp.findRecordById("procedures", procedureId);
+    const procedure = txApp.findRecordById("bookedProcedures", procedureId);
     if (procedure.getInt("checklistOutstanding") === outstanding.length) {
         return outstanding.length;
     }

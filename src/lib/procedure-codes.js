@@ -97,7 +97,7 @@ export function fromProcedureCodeRecords(records, conceptById) {
 
 /** The stored code records hanging off an expanded procedure, if any. */
 export function procedureCodeRecordsOf(procedure) {
-    return procedure?.expand?.procedureCodes_via_procedure ?? [];
+    return procedure?.expand?.bookedProcedureCodes_via_procedure ?? [];
 }
 
 /** The wording the picker uses for a qualifier, so both agree. */
