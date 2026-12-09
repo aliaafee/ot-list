@@ -132,6 +132,65 @@ export function childEncountersFilter(parentId, { showInError = false } = {}) {
     return withErrorFilter(`parent = "${recordId(parentId)}"`, showInError);
 }
 
+/**
+ * Live queries: what a screen fetches (`filter`) and what it subscribes to
+ * (`watch`, on `watchCollection`, default "encounters").
+ *
+ * PocketBase delivers an update event only if the record matches the
+ * subscription filter after the change. A discharge sets `endedAt` and an
+ * error mark sets `enteredInError`, so a subscription on "open" or "live"
+ * would never hear the change that removes a row. `watch` therefore names
+ * only fields that never change after creation (`patient`, `type`,
+ * `parent`; specs/encounters/README.md, invariant 4), and the fetch narrows.
+ */
+export function encounterLevelQuery({ patientId, parentId, showInError }) {
+    if (parentId) {
+        return {
+            filter: childEncountersFilter(parentId, { showInError }),
+            watch: `parent = "${recordId(parentId)}"`,
+        };
+    }
+    if (patientId) {
+        return {
+            filter: topLevelEncountersFilter(patientId, { showInError }),
+            watch: `patient = "${recordId(patientId)}" && parent = ""`,
+        };
+    }
+    return null;
+}
+
+const STAY_TYPES = '(type = "admission" || type = "outpatient")';
+const OPEN_AND_LIVE = 'endedAt = "" && enteredInError = false';
+
+/** A patient's open, live admission and day-case encounters. */
+export function openStaysQuery(patientId) {
+    if (!patientId) return null;
+    const watch = `patient = "${recordId(patientId)}" && ${STAY_TYPES}`;
+    return { filter: `${watch} && ${OPEN_AND_LIVE}`, watch };
+}
+
+/** Everyone's open, live encounters of one type (the Inpatients page). */
+export function openOfTypeQuery(type) {
+    if (!ENCOUNTER_TYPES[type]) throw new Error(`Unknown type: ${type}`);
+    const watch = `type = "${type}"`;
+    return { filter: `${watch} && ${OPEN_AND_LIVE}`, watch };
+}
+
+/**
+ * The live procedure encounter recorded for a booking. Fetched from the
+ * detail table, which holds the link; watched on the patient's procedure
+ * encounters, because marking one in error changes only the `encounters` row.
+ */
+export function bookingOperationQuery(bookingId, patientId) {
+    if (!bookingId || !patientId) return null;
+    return {
+        collection: "procedureEncounters",
+        filter: `bookedProcedure = "${recordId(bookingId)}" && encounter.enteredInError = false`,
+        watchCollection: "encounters",
+        watch: `patient = "${recordId(patientId)}" && type = "procedure"`,
+    };
+}
+
 /** A PocketBase record id, checked before it is put into a filter. */
 function recordId(id) {
     if (!/^[a-z0-9]{15}$/.test(String(id))) {

@@ -3,16 +3,19 @@ import { useCallback, useEffect, useState } from "react";
 import { pb } from "@/lib/pb";
 import {
     ENCOUNTER_EXPAND,
-    childEncountersFilter,
-    topLevelEncountersFilter,
+    bookingOperationQuery,
+    encounterLevelQuery,
+    openStaysQuery,
 } from "@/lib/encounter-types";
 
 /**
  * Data for the encounter screens (specs/encounters/README.md, "Screens").
  *
- * Every hook here fetches with a filter and subscribes with the same filter
- * passed to `subscribe` itself, so two instances never share a subscription
- * key (CLAUDE.md, "Realtime subscriptions"). A change re-fetches the list
+ * Every hook here takes a live query from src/lib/encounter-types.js: it
+ * fetches with `filter` and subscribes with `watch`, passed to `subscribe`
+ * itself (CLAUDE.md, "Realtime subscriptions"). `watch` names only fields
+ * that never change, so the event that takes a row out of `filter` (a
+ * discharge, an error mark) is still delivered. A change re-fetches the list
  * rather than patching it: lists are small, and a write also changes counts
  * and detail rows the event does not carry.
  */
@@ -20,11 +23,15 @@ import {
 /**
  * A filtered, expanded, live list of records.
  *
- * @param {string} collection
- * @param {string|null} filter - null while there is nothing to load
+ * @param {Object|null} query - { collection?, filter, watchCollection?, watch },
+ *   null while there is nothing to load; collections default to "encounters"
  * @param {Object} options - { sort, expand }
  */
-export function useLiveList(collection, filter, { sort, expand } = {}) {
+export function useLiveList(query, { sort, expand } = {}) {
+    const collection = query?.collection ?? "encounters";
+    const filter = query?.filter ?? null;
+    const watchCollection = query?.watchCollection ?? collection;
+    const watch = query?.watch ?? filter;
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(!!filter);
     const [error, setError] = useState(null);
@@ -62,15 +69,15 @@ export function useLiveList(collection, filter, { sort, expand } = {}) {
         (async () => {
             try {
                 const off = await pb
-                    .collection(collection)
-                    .subscribe("*", () => fetchList(), { filter });
+                    .collection(watchCollection)
+                    .subscribe("*", () => fetchList(), { filter: watch });
                 if (cancelled) {
                     off();
                     return;
                 }
                 unsubscribe = off;
             } catch (err) {
-                console.error(`Error subscribing to ${collection}:`, err);
+                console.error(`Error subscribing to ${watchCollection}:`, err);
             }
         })();
 
@@ -78,20 +85,15 @@ export function useLiveList(collection, filter, { sort, expand } = {}) {
             cancelled = true;
             if (unsubscribe) unsubscribe();
         };
-    }, [collection, filter, sort, expand, version]);
+    }, [collection, filter, watchCollection, watch, sort, expand, version]);
 
     return { items: filter ? items : [], loading, error, reload };
 }
 
 /** One level of a patient's tree: the top level, or one node's children. */
 export function useEncounterLevel({ patientId, parentId, showInError }) {
-    let filter = null;
-    if (parentId) {
-        filter = childEncountersFilter(parentId, { showInError });
-    } else if (patientId) {
-        filter = topLevelEncountersFilter(patientId, { showInError });
-    }
-    return useLiveList("encounters", filter, {
+    const query = encounterLevelQuery({ patientId, parentId, showInError });
+    return useLiveList(query, {
         // The top level newest first; inside a stay, in the order it happened.
         sort: parentId ? "+startedAt" : "-startedAt",
         expand: ENCOUNTER_EXPAND,
@@ -103,29 +105,16 @@ export function useEncounterLevel({ patientId, parentId, showInError }) {
  * needs to offer Admit or Move bed, and where a recorded operation will go.
  */
 export function useOpenStays(patientId) {
-    const filter = patientId
-        ? pb.filter(
-              'patient = {:patient} && (type = "admission" || type = "outpatient") && endedAt = "" && enteredInError = false',
-              { patient: patientId },
-          )
-        : null;
-    return useLiveList("encounters", filter, {
+    return useLiveList(openStaysQuery(patientId), {
         sort: "-startedAt",
         expand: ENCOUNTER_EXPAND,
     });
 }
 
 /** The live procedure encounter recorded for a booking, if any. */
-export function useBookingOperation(bookingId) {
-    const filter = bookingId
-        ? pb.filter(
-              "bookedProcedure = {:booking} && encounter.enteredInError = false",
-              { booking: bookingId },
-          )
-        : null;
+export function useBookingOperation(bookingId, patientId) {
     const { items, loading, error, reload } = useLiveList(
-        "procedureEncounters",
-        filter,
+        bookingOperationQuery(bookingId, patientId),
         { expand: "encounter" },
     );
     return { operation: items[0] ?? null, loading, error, reload };

@@ -22,6 +22,7 @@ import {
     bedLabel,
     canReadEncounters,
     encounterDetailOf,
+    openOfTypeQuery,
 } from "@/lib/encounter-types";
 import { formatDateTime, hospitalTime } from "@/utils/dates";
 
@@ -47,17 +48,11 @@ export default function Inpatients() {
     const allowed = canReadEncounters(user?.role);
 
     const admissions = useLiveList(
-        "encounters",
-        allowed
-            ? 'type = "admission" && endedAt = "" && enteredInError = false'
-            : null,
+        allowed ? openOfTypeQuery("admission") : null,
         { sort: "+startedAt", expand: EXPAND },
     );
     const dayCases = useLiveList(
-        "encounters",
-        allowed
-            ? 'type = "outpatient" && endedAt = "" && enteredInError = false'
-            : null,
+        allowed ? openOfTypeQuery("outpatient") : null,
         { sort: "+startedAt", expand: EXPAND },
     );
     const beds = useCurrentBeds(!allowed && !!user);

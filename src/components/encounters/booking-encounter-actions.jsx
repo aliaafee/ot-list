@@ -42,7 +42,7 @@ export default function BookingEncounterActions({ procedure }) {
 
 function Actions({ procedure, canEdit }) {
     const { items: stays } = useOpenStays(procedure.patient);
-    const { operation } = useBookingOperation(procedure.id);
+    const { operation } = useBookingOperation(procedure.id, procedure.patient);
     const [modal, setModal] = useState(null);
     const close = () => setModal(null);
 

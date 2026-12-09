@@ -306,6 +306,13 @@ pb.collection("procedureChecklistItems").subscribe("*", handler, { filter });
 Without it, two instances share a subscription key and the newly mounted one never
 receives events. Always unsubscribe in the effect cleanup.
 
+PocketBase delivers an update only if the record matches the subscription filter
+*after* the change. So never subscribe on a field the change itself flips
+(`endedAt = ""`, `enteredInError = false`): the event that takes the row out is
+never sent. Subscribe on fields that do not change and narrow in the fetch; the
+encounter screens' live queries in `src/lib/encounter-types.js` (`filter` and
+`watch`) do this, and a test keeps their `watch` to `patient`, `parent`, `type`.
+
 **Beds.** `bookedProcedures.bed` on present and future OT days is written by
 the open admission (`syncAdmissionBeds`), because receptionists print the lists
 but cannot read encounters. It is the one booking field an encounter updates;

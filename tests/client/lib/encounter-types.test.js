@@ -15,6 +15,10 @@ import {
     encounterDetailOf,
     isOpenEncounter,
     topLevelEncountersFilter,
+    bookingOperationQuery,
+    encounterLevelQuery,
+    openOfTypeQuery,
+    openStaysQuery,
 } from "@/lib/encounter-types.js";
 
 import { loadHook } from "../../hooks/load-hook.js";
@@ -115,6 +119,58 @@ describe("tree filters", () => {
 
     it("refuses anything that is not a record id", () => {
         expect(() => childEncountersFilter('x" || true || "')).toThrow();
+    });
+});
+
+describe("live queries", () => {
+    const patient = "abcdefghijklmn1";
+    const parent = "abcdefghijklmn2";
+    const booking = "abcdefghijklmn3";
+    const queries = {
+        "a top level": encounterLevelQuery({ patientId: patient }),
+        "a top level with errors": encounterLevelQuery({
+            patientId: patient,
+            showInError: true,
+        }),
+        "a node's children": encounterLevelQuery({ parentId: parent }),
+        "a patient's open stays": openStaysQuery(patient),
+        "open admissions": openOfTypeQuery("admission"),
+        "open day cases": openOfTypeQuery("outpatient"),
+        "a booking's operation": bookingOperationQuery(booking, patient),
+    };
+
+    // PocketBase sends an update only if the record matches the subscription
+    // filter after the change, so a watch on endedAt or enteredInError never
+    // hears the discharge or error mark that removes a row.
+    it.each(Object.entries(queries))(
+        "%s watches only fields that never change",
+        (_name, query) => {
+            const fields = query.watch.match(/[a-zA-Z_.]+(?=\s*(=|!=))/g);
+            expect(fields.length).toBeGreaterThan(0);
+            for (const field of fields) {
+                expect(["patient", "parent", "type"]).toContain(field);
+            }
+        },
+    );
+
+    it("the fetch narrows what is watched, for queries on one collection", () => {
+        for (const [name, query] of Object.entries(queries)) {
+            if (query.watchCollection) continue;
+            expect(query.filter.startsWith(query.watch), name).toBe(true);
+        }
+    });
+
+    it("a booking's operation is watched on encounters, where an error mark lands", () => {
+        const query = queries["a booking's operation"];
+        expect(query.collection).toBe("procedureEncounters");
+        expect(query.watchCollection).toBe("encounters");
+        expect(query.filter).toContain(`bookedProcedure = "${booking}"`);
+    });
+
+    it("loads nothing without its ids", () => {
+        expect(encounterLevelQuery({})).toBeNull();
+        expect(openStaysQuery(null)).toBeNull();
+        expect(bookingOperationQuery(booking, null)).toBeNull();
     });
 });
 
