@@ -1,8 +1,18 @@
 import { useState } from "react";
-import { Link } from "react-router";
-import { BedIcon, ClipboardListIcon, ScissorsIcon } from "lucide-react";
+import {
+    ArrowRightLeftIcon,
+    BedIcon,
+    ClipboardListIcon,
+    LogOutIcon,
+    ScissorsIcon,
+} from "lucide-react";
 
-import Button from "@/components/button";
+import {
+    ToolBar,
+    ToolBarButton,
+    ToolBarButtonLabel,
+    ToolBarLink,
+} from "@/components/toolbar";
 import EncounterFormModal from "@/modals/encounter-form-modal";
 import {
     CloseEncounterModal,
@@ -57,74 +67,88 @@ function Actions({ procedure, canEdit }) {
           ? `Recorded under the day case of ${formatDateTime(dayCase.startedAt)}.`
           : "The patient is not admitted: a day case will be recorded for this visit, starting when the patient entered the operating room. Close it when the patient leaves.";
 
+    const bed = bedLabel(admissionDetail.ward, admissionDetail.bed);
+    const editable = canEdit && !procedure.removed;
+
     return (
-        <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm bg-blue-50 border-y border-blue-100">
-            {admission ? (
-                <>
-                    <BedIcon width={16} height={16} />
-                    <span>
-                        Admitted {formatDateTime(admission.startedAt)}
-                        {bedLabel(admissionDetail.ward, admissionDetail.bed) &&
-                            ` · ${bedLabel(admissionDetail.ward, admissionDetail.bed)}`}
-                    </span>
-                    {canEdit && (
-                        <>
-                            <Button
-                                size="xs"
-                                variant="secondary"
-                                onClick={() => setModal("move")}
-                            >
-                                Move bed
-                            </Button>
-                            <Button
-                                size="xs"
-                                variant="secondary"
-                                onClick={() => setModal("discharge")}
-                            >
-                                Discharge
-                            </Button>
-                        </>
-                    )}
-                </>
-            ) : (
-                canEdit &&
-                !procedure.removed && (
-                    <Button size="xs" onClick={() => setModal("admit")}>
-                        <BedIcon width={14} height={14} className="mr-1" />
-                        Admit
-                    </Button>
-                )
-            )}
+        <>
+            <ToolBar className="flex-wrap bg-gray-200">
+                {admission ? (
+                    <>
+                        <ToolBarStatus title="Admitted">
+                            <BedIcon width={16} height={16} />
+                            Admitted {formatDateTime(admission.startedAt)}
+                            {bed && (
+                                <span className="font-medium">· {bed}</span>
+                            )}
+                        </ToolBarStatus>
+                        {canEdit && (
+                            <>
+                                <ToolBarButton
+                                    title="Move to another bed"
+                                    onClick={() => setModal("move")}
+                                >
+                                    <ArrowRightLeftIcon
+                                        width={16}
+                                        height={16}
+                                    />
+                                    <ToolBarButtonLabel>
+                                        Move bed
+                                    </ToolBarButtonLabel>
+                                </ToolBarButton>
+                                <ToolBarButton
+                                    title="Discharge"
+                                    onClick={() => setModal("discharge")}
+                                >
+                                    <LogOutIcon width={16} height={16} />
+                                    <ToolBarButtonLabel>
+                                        Discharge
+                                    </ToolBarButtonLabel>
+                                </ToolBarButton>
+                            </>
+                        )}
+                    </>
+                ) : (
+                    editable && (
+                        <ToolBarButton
+                            title="Admit the patient"
+                            onClick={() => setModal("admit")}
+                        >
+                            <BedIcon width={16} height={16} />
+                            <ToolBarButtonLabel>Admit</ToolBarButtonLabel>
+                        </ToolBarButton>
+                    )
+                )}
 
-            <span className="mx-1 text-gray-300">|</span>
+                {operationEncounter ? (
+                    <ToolBarStatus title="Operation recorded">
+                        <ScissorsIcon width={16} height={16} />
+                        Operation recorded{" "}
+                        {formatDateTime(operationEncounter.startedAt)}
+                    </ToolBarStatus>
+                ) : (
+                    editable && (
+                        <ToolBarButton
+                            title="Record the operation"
+                            onClick={() => setModal("operation")}
+                        >
+                            <ScissorsIcon width={16} height={16} />
+                            <ToolBarButtonLabel>
+                                Record operation
+                            </ToolBarButtonLabel>
+                        </ToolBarButton>
+                    )
+                )}
 
-            {operationEncounter ? (
-                <span>
-                    <ScissorsIcon
-                        width={14}
-                        height={14}
-                        className="inline mr-1"
-                    />
-                    Operation recorded{" "}
-                    {formatDateTime(operationEncounter.startedAt)}
-                </span>
-            ) : (
-                canEdit &&
-                !procedure.removed && (
-                    <Button size="xs" onClick={() => setModal("operation")}>
-                        <ScissorsIcon width={14} height={14} className="mr-1" />
-                        Record operation
-                    </Button>
-                )
-            )}
-
-            <Link
-                to={`/patients/${procedure.patient}`}
-                className="ml-auto flex items-center gap-1 text-blue-700 hover:underline"
-            >
-                <ClipboardListIcon width={14} height={14} />
-                Patient record
-            </Link>
+                <ToolBarLink
+                    title="Open the patient's record"
+                    to={`/patients/${procedure.patient}`}
+                    buttonClassName="ml-auto"
+                >
+                    <ClipboardListIcon width={16} height={16} />
+                    <ToolBarButtonLabel>Patient record</ToolBarButtonLabel>
+                </ToolBarLink>
+            </ToolBar>
 
             {modal === "admit" && (
                 <EncounterFormModal
@@ -188,6 +212,18 @@ function Actions({ procedure, canEdit }) {
                     onCancel={close}
                 />
             )}
+        </>
+    );
+}
+
+/** A piece of state in the toolbar, sized like its buttons. */
+function ToolBarStatus({ title, children }) {
+    return (
+        <div
+            title={title}
+            className="flex items-center gap-1.5 px-1.5 py-1.5 m-1 text-sm whitespace-nowrap"
+        >
+            {children}
         </div>
     );
 }
