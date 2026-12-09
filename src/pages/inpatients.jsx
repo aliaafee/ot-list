@@ -7,7 +7,10 @@ import BodyLayout from "@/components/body-layout";
 import Button from "@/components/button";
 import ErrorBanner from "@/components/error-banner";
 import { ToolBar, ToolBarButtonLabel, ToolBarLink } from "@/components/toolbar";
-import { useLiveList } from "@/components/encounters/use-encounters";
+import {
+    useCurrentBeds,
+    useLiveList,
+} from "@/components/encounters/use-encounters";
 import {
     CloseEncounterModal,
     MoveBedModal,
@@ -35,8 +38,9 @@ const EXPAND = `${ENCOUNTER_EXPAND},patient`;
 
 /**
  * Inpatients - everyone in hospital now: open admissions by ward and bed,
- * then open day cases (specs/encounters/README.md, "Screens"). Doctors and
- * admins only. Move bed and Discharge are here as on the patient record.
+ * then open day cases (specs/encounters/README.md, "Screens"). Move bed and
+ * Discharge are here as on the patient record. Receptionists, who cannot read
+ * encounters, see only who is in which bed, from the `currentBeds` view.
  */
 export default function Inpatients() {
     const { user, canEdit } = useAuth();
@@ -56,29 +60,18 @@ export default function Inpatients() {
             : null,
         { sort: "+startedAt", expand: EXPAND },
     );
+    const beds = useCurrentBeds(!allowed && !!user);
     const [modal, setModal] = useState(null);
 
     if (!allowed) {
         return (
             <BodyLayout header={<Tools />}>
-                <ErrorBanner>
-                    Inpatients are available to doctors and admins only.
-                </ErrorBanner>
+                <BedList beds={beds} />
             </BodyLayout>
         );
     }
 
-    // By ward, then bed, as the wards are walked.
-    const sortedAdmissions = [...admissions.items].sort((a, b) =>
-        bedLabel(
-            encounterDetailOf(a)?.ward,
-            encounterDetailOf(a)?.bed,
-        ).localeCompare(
-            bedLabel(encounterDetailOf(b)?.ward, encounterDetailOf(b)?.bed),
-            undefined,
-            { numeric: true },
-        ),
-    );
+    const sortedAdmissions = byBed(admissions.items, encounterDetailOf);
 
     return (
         <BodyLayout header={<Tools />}>
@@ -157,6 +150,79 @@ export default function Inpatients() {
                 />
             )}
         </BodyLayout>
+    );
+}
+
+/** By ward, then bed, as the wards are walked. */
+function byBed(records, bedOf) {
+    const label = (record) => {
+        const b = bedOf(record) ?? {};
+        return bedLabel(b.ward, b.bed);
+    };
+    return [...records].sort((a, b) =>
+        label(a).localeCompare(label(b), undefined, { numeric: true }),
+    );
+}
+
+/**
+ * The bed list for users who cannot read encounters: patient, bed and date
+ * of admission only, from the `currentBeds` view.
+ */
+function BedList({ beds }) {
+    const sorted = byBed(beds.items, (row) => row);
+    return (
+        <>
+            <h1 className="mb-2 text-xl">
+                Inpatients{" "}
+                <span className="text-sm text-gray-500">
+                    {beds.items.length} admitted
+                </span>
+            </h1>
+            {beds.error && <ErrorBanner>{beds.error}</ErrorBanner>}
+            {beds.loading && sorted.length === 0 ? (
+                <div className="text-sm text-gray-500">Loading...</div>
+            ) : sorted.length === 0 ? (
+                <div className="text-sm text-gray-500">No one is admitted.</div>
+            ) : (
+                <div className="overflow-x-auto border border-gray-200 rounded-lg">
+                    <table className="min-w-full divide-y divide-gray-200 text-sm">
+                        <thead className="bg-gray-50 text-xs text-gray-500 uppercase">
+                            <tr>
+                                <th className="px-3 py-2 text-left">Bed</th>
+                                <th className="px-3 py-2 text-left">Patient</th>
+                                <th className="px-3 py-2 text-left">Since</th>
+                                <th className="px-3 py-2 text-left">Days</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-200 bg-white">
+                            {sorted.map((row) => {
+                                const patient = row.expand?.patient;
+                                return (
+                                    <tr key={row.id}>
+                                        <td className="px-3 py-2 font-medium">
+                                            {bedLabel(row.ward, row.bed) || "-"}
+                                        </td>
+                                        <td className="px-3 py-2">
+                                            {patient?.name ?? "Patient"}
+                                            <div className="text-xs text-gray-500">
+                                                {patient?.nid}{" "}
+                                                {patient?.hospitalId}
+                                            </div>
+                                        </td>
+                                        <td className="px-3 py-2">
+                                            {formatDateTime(row.admittedAt)}
+                                        </td>
+                                        <td className="px-3 py-2">
+                                            {daysIn(row.admittedAt)}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </>
     );
 }
 

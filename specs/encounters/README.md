@@ -463,7 +463,8 @@ of reading:
 
 The rule applies to every encounter type, present and future. A later type that
 receptionists should see (for example a day-case arrival time) needs its own
-decision, and would need a per-type rule.
+decision, and would need a per-type rule. The one exception so far is the
+bed, which every user reads through a view ("Beds for everyone").
 
 Writes go through routes, as with bookings, because an encounter, its detail
 row and its codes are written together in one transaction, and the registry's
@@ -525,8 +526,27 @@ one (`bedWindow`). Dates are hospital dates (`hospitalDateOf`).
   the booking's bed is then corrected by hand, as before encounters existed.
 - The booking's `bed` stays editable. An admission update overwrites it again
   within its window.
-- Nothing in the booking carries encounter data beyond this text, so
-  receptionists still read no encounter (invariant 3).
+- Nothing in the booking carries encounter data beyond this text.
+
+### Beds for everyone
+
+Every user, receptionists included, may read who is in which bed. The bed is
+not clinical, but the admission's detail row also holds the diagnosis, so
+`admissionEncounters` stays closed. Instead the SQL view `currentBeds`
+(`pbc_6001000006`, migration `1790700002_created_currentBeds.js`) exposes one
+row per open, live admission and nothing else:
+
+| Field | From |
+|---|---|
+| `id` | the admission encounter's id |
+| `patient` | `encounters.patient` (a relation, so it expands) |
+| `ward`, `bed` | `admissionEncounters` |
+| `admittedAt` | `encounters.startedAt` |
+
+Its list and view rules are any signed-in user. A discharged admission, or
+one entered in error, drops out. A view sends no realtime events, so the
+client re-fetches it every minute and on window focus (`useCurrentBeds`).
+Adding a field to the view is a decision about what receptionists may read.
 
 ### Validation
 
@@ -785,6 +805,9 @@ patients ─┬ bookedProcedures ─┬ bookedProcedureCodes / procedureChecklis
 - **Receptionists cannot read encounters**, of any type. Encounter
   collections are readable by doctors and admins only, and server routes that
   serve receptionists never include encounter data.
+- **Except the bed: all users can read it.** Through the `currentBeds` view,
+  which carries the patient, ward, bed and admission time only, and through
+  the bed copied onto bookings.
 - **A procedure's `startedAt` / `endedAt` are into and out of the operating
   room.** Incision and closure are separate fields, `incisionTime` and
   `closureTime`, on `procedureEncounters`.
@@ -802,8 +825,8 @@ None at present.
 
 ## Screens
 
-All are for doctors and admins (`canReadEncounters`); receptionists see none
-of them. They read through `src/lib/encounter-types.js` and write through the
+All are for doctors and admins (`canReadEncounters`), except the bed list
+on Inpatients. They read through `src/lib/encounter-types.js` and write through the
 `api.js` wrappers, and stay live by subscribing with their filter.
 
 - **Patient record**, `/patients/:patientId`, opened from "Open record" on the
@@ -820,9 +843,11 @@ of them. They read through `src/lib/encounter-types.js` and write through the
   anaesthesia, diagnosis) and calls `record-operation`; the form says whether
   it will go under the admission or create a day case. Once recorded,
   "Operation recorded". And a link to the patient record.
-- **Inpatients**, `/inpatients`, in the title bar. Open live admissions, by
-  bed, with days since admission, Move bed and Discharge; then open day cases
-  with Close visit.
+- **Inpatients**, `/inpatients`, in the title bar for everyone. For doctors
+  and admins: open live admissions, by bed, with days since admission,
+  consultant, diagnosis, Move bed and Discharge; then open day cases with
+  Close visit. For receptionists: bed, patient, admission time and days, from
+  `currentBeds`, read-only.
 
 Datetime inputs show and take hospital time (`toHospitalInput`,
 `fromHospitalInput` in `src/utils/dates.jsx`), never the browser's zone.
@@ -844,7 +869,9 @@ Datetime inputs show and take hospital time (`toHospitalInput`,
 2. All writes to the encounter collections go through `/api/encounters/*`;
    every collection rule for create, update and delete is `null`.
 3. Doctors and admins read encounters; receptionists read none, of any type.
-   Server code that serves receptionists never returns encounter data.
+   Server code that serves receptionists never returns encounter data. The
+   exception is the bed: every user reads the open admissions' patient, ward,
+   bed and admission time through `currentBeds`, and nothing more.
 4. `type`, `patient` and `parent` never change after creation, so the tree has
    no cycles.
 5. The type registry in `pb/pb_hooks/encounters.js` is the only statement of
@@ -870,6 +897,7 @@ Datetime inputs show and take hospital time (`toHospitalInput`,
 |---|---|
 | [`pb/pb_migrations/1790700000_renamed_procedures_to_bookedProcedures.js`](../../pb/pb_migrations/1790700000_renamed_procedures_to_bookedProcedures.js) | Renames `procedures` and `procedureCodes`. |
 | [`pb/pb_migrations/1790700001_created_encounters.js`](../../pb/pb_migrations/1790700001_created_encounters.js) | The five encounter collections, their rules and indexes. |
+| [`pb/pb_migrations/1790700002_created_currentBeds.js`](../../pb/pb_migrations/1790700002_created_currentBeds.js) | The `currentBeds` view, readable by every user. |
 | [`pb/pb_hooks/encounters.js`](../../pb/pb_hooks/encounters.js) | Type registry, `validateEncounter`, `validateMarkInError`, the writes, `recordOperation`, `syncAdmissionBeds`, `encounterExpand`. |
 | [`pb/pb_hooks/app-settings.js`](../../pb/pb_hooks/app-settings.js) | `hospitalDateOf`, the hospital date of a stored timestamp. |
 | [`pb/pb_hooks/transactions.pb.js`](../../pb/pb_hooks/transactions.pb.js) | The four `/api/encounters/*` routes. |
@@ -878,7 +906,7 @@ Datetime inputs show and take hospital time (`toHospitalInput`,
 | [`src/lib/api.js`](../../src/lib/api.js) | `createEncounter`, `updateEncounter`, `markEncounterEnteredInError`, `unmarkEncounterEnteredInError`, `recordOperation`. |
 | [`src/utils/dates.jsx`](../../src/utils/dates.jsx) | `toHospitalInput`, `fromHospitalInput`, `hospitalNowInput`. |
 | [`src/pages/patient-record.jsx`](../../src/pages/patient-record.jsx) | The patient record page. |
-| [`src/pages/inpatients.jsx`](../../src/pages/inpatients.jsx) | The inpatients list. |
+| [`src/pages/inpatients.jsx`](../../src/pages/inpatients.jsx) | The inpatients list, and the read-only bed list for receptionists. |
 | [`src/components/encounters/`](../../src/components/encounters/) | The tree, the form, the summary, the OT list actions, the live-list hooks. |
 | [`src/modals/encounter-form-modal.jsx`](../../src/modals/encounter-form-modal.jsx), [`encounter-small-modals.jsx`](../../src/modals/encounter-small-modals.jsx) | The encounter form; Discharge / Close visit, Move bed, Mark entered in error. |
 | [`src/components/date-time-field.jsx`](../../src/components/date-time-field.jsx) | A datetime input in hospital time. |

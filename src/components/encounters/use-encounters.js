@@ -152,3 +152,51 @@ export function useSurgeons() {
     }, []);
     return surgeons;
 }
+
+const BEDS_REFRESH_MS = 60 * 1000;
+
+/**
+ * Who is in which bed now, from the `currentBeds` view, which every signed-in
+ * user may read (specs/encounters/README.md, "Beds for everyone"). A view
+ * sends no realtime events, so this re-fetches every minute and whenever the
+ * window regains focus.
+ *
+ * @param {boolean} enabled - false to load nothing
+ */
+export function useCurrentBeds(enabled) {
+    const [items, setItems] = useState([]);
+    const [loading, setLoading] = useState(enabled);
+    const [error, setError] = useState(null);
+
+    useEffect(() => {
+        if (!enabled) return undefined;
+        let cancelled = false;
+
+        const fetchBeds = async () => {
+            try {
+                const records = await pb
+                    .collection("currentBeds")
+                    .getFullList({ expand: "patient", requestKey: null });
+                if (!cancelled) {
+                    setItems(records);
+                    setError(null);
+                }
+            } catch (err) {
+                if (!cancelled) setError(err.message || String(err));
+            } finally {
+                if (!cancelled) setLoading(false);
+            }
+        };
+
+        fetchBeds();
+        const timer = setInterval(fetchBeds, BEDS_REFRESH_MS);
+        window.addEventListener("focus", fetchBeds);
+        return () => {
+            cancelled = true;
+            clearInterval(timer);
+            window.removeEventListener("focus", fetchBeds);
+        };
+    }, [enabled]);
+
+    return { items: enabled ? items : [], loading, error };
+}

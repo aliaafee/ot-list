@@ -92,13 +92,14 @@ encounters (a patient's record as a tree, by parent) ─ patient, parent, provid
 
 A booking (`bookedProcedures`) is the plan; a `procedure` encounter is what was
 done. They are separate records, linked only by hand. Encounters are read by
-doctors and admins only, never receptionists.
+doctors and admins only, never receptionists. The bed is the exception: every
+user reads current beds through the `currentBeds` view.
 
 Catalogue tables: `procedureConcepts`, `procedureFacetValues`,
 `procedureConceptSynonyms`, `spinalLevels`, `catalogueRevisions`.
 Checklist authoring: `checklistTemplates`, `checklistTemplateItems`.
 Also `surgeons`, `users`, `appSettings` (a single record, id `appsettings0001`),
-and the SQL views `upcomingOtDays` and `activeSurgeons`.
+and the SQL views `upcomingOtDays`, `activeSurgeons` and `currentBeds`.
 
 Roles are `admin`, `doctor`, `receptionist`. Doctors and admins edit;
 receptionists read (and may add PAC statuses and comments).

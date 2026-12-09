@@ -8,7 +8,6 @@ import { useState } from "react";
 import { Link, useLocation } from "react-router";
 import { twMerge } from "tailwind-merge";
 import Logo from "./logo";
-import { canReadEncounters } from "@/lib/encounter-types";
 
 const Sections = [
     { name: "lists", label: "Lists", link: "/lists" },
@@ -17,8 +16,6 @@ const Sections = [
         name: "inpatients",
         label: "Inpatients",
         link: "/inpatients",
-        // Encounters are not readable by receptionists.
-        visible: (user) => canReadEncounters(user?.role),
     },
     {
         name: "procedures",
